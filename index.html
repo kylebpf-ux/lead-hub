@@ -1830,10 +1830,13 @@ body.side-mini .side .navb a{padding-left:0}
   // v6.99 Warmth score (migration 0151; Dollie's idea, Wed 25 Nov 2026; Kyle: "go for it"): worked out by the database from replies,
   // clicks, opens and consults with the points in Settings › Team rules › Warmth. Fit (the program) is separate.
   const WARM_TIP = "How warm they are, 0-100, from what they did: replies and consults count most, clicks less, opens least; machine opens never count. Points fade over time. The points are in Settings › Team rules › Warmth.";
-  const warmText = w => w ? `${w.band} · ${w.score}` : "Cold · 0";
-  const warmReasons = w => (w?.reasons || []).filter(r => r.points).map(r => `${r.label}${r.n > 1 ? " ×" + r.n : ""}: ${r.points > 0 ? "+" : ""}${r.points}`).join(", ");
-  function warmPill(w, pill){ const c = !w ? "warm-cold" : "warm-" + w.band.toLowerCase(); return pill("Warmth: " + warmText(w), c, "", (warmReasons(w) || "Nothing yet") + ". " + WARM_TIP); }
+  // A lead with no warmth row comes back as an empty value ([] or null): treat it as Cold · 0 (v7.4b fix: it crashed the lead page).
+  const warmOk = w => w && !Array.isArray(w) && typeof w.band === "string" ? w : null;
+  const warmText = w => (w = warmOk(w)) ? `${w.band} · ${w.score}` : "Cold · 0";
+  const warmReasons = w => (warmOk(w)?.reasons || []).filter(r => r.points).map(r => `${r.label}${r.n > 1 ? " ×" + r.n : ""}: ${r.points > 0 ? "+" : ""}${r.points}`).join(", ");
+  function warmPill(w, pill){ w = warmOk(w); const c = !w ? "warm-cold" : "warm-" + w.band.toLowerCase(); return pill("Warmth: " + warmText(w), c, "", (warmReasons(w) || "Nothing yet") + ". " + WARM_TIP); }
   function warmPanel(w){
+    w = warmOk(w);
     return `<section class="panel"><header><h3>Warmth</h3><span class="muted" style="font-size:14px">${w?.last_signal_at ? "last activity " + esc(fmtET(w.last_signal_at)) : "no activity yet"}</span></header>
       <div style="font-size:15px"><b>${esc(warmText(w))}</b> <span class="muted" style="font-size:13px">out of 100</span></div>
       ${(w?.reasons || []).length ? `<ul style="margin:6px 0 0;padding-left:18px;font-size:14px">${w.reasons.map(r => `<li>${esc(r.label)}${r.n > 1 ? " ×" + r.n : ""}: <b>${r.points > 0 ? "+" : ""}${r.points}</b></li>`).join("")}</ul>` : `<p class="muted" style="margin:6px 0 0;font-size:14px">No replies, clicks, opens or consults yet.</p>`}
