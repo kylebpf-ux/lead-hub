@@ -1608,7 +1608,7 @@ body.side-mini .side .navb a{padding-left:0}
   const confLine = key => { const t = CONF_TASK[key], c = t && (S.conf || []).find(x => x.task === t);
     return c && Number(c.scored) >= 5 && c.pct != null ? `Confidence: ${Number(c.pct)}%` : ""; };
   const leadAiTip = (L, col) => { const m = (L.ai_filled || {})[col.key]; return m ? [`Filled in from a suggestion (${m.by || "suggestion"}${m.at ? ", " + m.at : ""}): ${m.how || ""}`, confLine(col.key)].filter(Boolean).join("\n") : ""; };
-  const LEAD_SHOW = ["name","status","gate","opportunity_stage","owner","email","email_status","source","lists","genres","qualified","tier","website","amazon_author_page","updated_at"];
+  const LEAD_SHOW = ["name","status","_warmth_score","_warmth_band","gate","opportunity_stage","owner","email","email_status","source","lists","genres","qualified","tier","website","amazon_author_page","updated_at"];
   // Email domain check (Kyle, Thu 12 Nov 2026): addresses whose domain can't take mail (no mail server, or the
   // domain doesn't exist) will bounce. The database checks every new email (migration 0031); these are outlined red.
   async function loadBadMail(){
@@ -1696,6 +1696,12 @@ body.side-mini .side .navb a{padding-left:0}
       if (saved?.st?.order?.length && !localStorage.getItem("bpf-status-col-6.13b")) { const o = saved.st.order.filter(x => x !== "status"), at = Math.max(0, o.indexOf("name")) + 1; o.splice(at, 0, "status");
         saved.st.order = o; saved.st.hidden = [...(saved.st.hidden || []).filter(x => x !== "status"), "stage", "qualified"]; localStorage.setItem(k, JSON.stringify(saved)); }
       localStorage.setItem("bpf-status-col-6.13b", "1"); } catch {}
+    // v6.99b: a remembered layout from before Warmth existed shows Warmth and Hot / warm / cold right after Status, once (Kyle couldn't see them).
+    try { const k = "bpf-sheet:leads", saved = JSON.parse(localStorage.getItem(k) || "null"), W = ["_warmth_score", "_warmth_band"];
+      if (saved?.st && !localStorage.getItem("bpf-warmth-col-6.99b")) { const o = (saved.st.order || []).filter(x => !W.includes(x));
+        if (o.length) { const at = Math.max(o.indexOf("status"), o.indexOf("name")) + 1; o.splice(at, 0, ...W); saved.st.order = o; }
+        saved.st.hidden = (saved.st.hidden || []).filter(x => !W.includes(x)); localStorage.setItem(k, JSON.stringify(saved)); }
+      localStorage.setItem("bpf-warmth-col-6.99b", "1"); } catch {}
     const api = S.sheet = Sheet.create(document.getElementById("leadsheet"), {
       id: "leads", label: "All leads", columns: cols, rows: leads, rowKey: L => L.id, remember: true, freshFilters: true, views: viewStore("leads"), toast, fileName: "Lead Hub leads",
       defaults: { hidden: cols.map(c => c.key).filter(k => !LEAD_SHOW.includes(k)), frozen: 1, sort: [{ key: "name", dir: "asc" }], boardKey: "status" },
