@@ -40,7 +40,7 @@
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   const MOD = isMac ? "⌘" : "Ctrl";
-  const HEIGHTS = { short: 34, medium: 58, tall: 96 };
+  const HEIGHTS = { short: 34, medium: 58, tall: 96, xtall: 150 };   // xtall: "Extra tall", as Airtable (Kyle, Wed 2 Dec 2026)
   const COLORS = ["green","yellow","red","blue","purple","grey"];
   const COLOR_NAMES = { green:"Green", yellow:"Yellow", red:"Red", blue:"Blue", purple:"Purple", grey:"Grey" };
   const G = 78;            // the row-number gutter
@@ -257,7 +257,7 @@
         <button class="sh-tb ${st.group?"on":""}" data-t="group" title="Group rows">▤ <span class="lbl">Group</span>${st.group&&byKey[st.group]?`: ${esc(byKey[st.group].label)}`:""}</button>
         <button class="sh-tb ${h?"on":""}" data-t="fields" title="Show, hide and reorder columns">☰ <span class="lbl">Columns</span>${h?` (${h} hidden)`:""}</button>
         <button class="sh-tb ${k?"on":""}" data-t="colors" title="Color rows or cells by a rule">◐ <span class="lbl">Colors</span>${k?` (${k})`:""}</button>
-        <button class="sh-tb" data-t="height" title="Row height">↕ <span class="lbl">Rows: ${({short:"short",medium:"medium",tall:"tall"})[st.rowH]}</span></button>
+        <button class="sh-tb" data-t="height" title="Row height">↕ <span class="lbl">Rows: ${({short:"short",medium:"medium",tall:"tall",xtall:"extra tall"})[st.rowH]}</span></button>
         <span class="sh-sep"></span>
         ${cfg.views ? `<button class="sh-tb ${viewId?"on":""}" data-t="views" title="Saved views">★ <span class="lbl">View: ${esc(cur ? cur.name : "Default")}</span> ▾</button>` : ""}
         ${boardCols().length ? `<button class="sh-tb ${st.mode==="board"?"on":""}" data-t="mode" title="Switch between the sheet and a board of cards">${st.mode==="board"?"▦ <span class='lbl'>Sheet</span>":"▥ <span class='lbl'>Board</span>"}</button>` : ""}
@@ -307,7 +307,7 @@
     function morePop(b){
       const k = st.colors.length;
       const items = [["group", `▤ Group${st.group && byKey[st.group] ? `: ${esc(byKey[st.group].label)}` : ""}`], ["colors", `◐ Colors${k ? ` (${k})` : ""}`],
-        ["height", `↕ Row height: ${({ short:"short", medium:"medium", tall:"tall" })[st.rowH]}`],
+        ["height", `↕ Row height: ${({ short:"short", medium:"medium", tall:"tall", xtall:"extra tall" })[st.rowH]}`],
         boardCols().length && ["mode", st.mode === "board" ? "▦ Back to the sheet" : "▥ Board (cards in lanes)"],
         ["find", `⌕ Find &amp; replace <kbd>${MOD}+Shift+F</kbd>`], ["export", "⤓ Download"],
         ["undo", `↶ Undo <kbd>${MOD}+Z</kbd>`, !undo.length], ["redo", `↷ Redo <kbd>${MOD}+Shift+Z</kbd>`, !redo.length],
@@ -438,7 +438,7 @@
       $body.innerHTML = out.join("") || (data.length ? `<div class="sh-empty">No rows match. <button class="btn sm" data-clearall>Clear the search and filters</button></div>` : `<div class="sh-empty">${esc(cfg.empty || "Nothing here yet.")}</div>`);
       $body.querySelector("[data-clearall]")?.addEventListener("click", () => { st.q = ""; st.filters = []; full(); save(); });
       header(); summary(); bulkBar(); statusBar();
-      root.classList.toggle("h-medium", st.rowH === "medium"); root.classList.toggle("h-tall", st.rowH === "tall");
+      root.classList.toggle("h-medium", st.rowH === "medium"); root.classList.toggle("h-tall", st.rowH === "tall" || st.rowH === "xtall"); root.classList.toggle("h-xtall", st.rowH === "xtall");
       if (editing) placeEditor();
     }
     function statusBar(){
@@ -823,7 +823,7 @@
         draw(); });
     }
     function heightPop(b){
-      pop(b, `<h4>Row height</h4>${["short","medium","tall"].map(h => `<button class="mi" data-h="${h}">${st.rowH===h?"✓":"<span style='width:1ch'></span>"} ${h[0].toUpperCase()+h.slice(1)}${h==="short"?" (one line)":h==="medium"?" (two lines in wrapped columns)":" (four lines)"}</button>`).join("")}<hr><p class="hint" style="padding:0 10px 6px">Turn on "Wrap text" in a column's ▾ menu to see more of long cells.</p>`, p => {
+      pop(b, `<h4>Row height</h4>${[["short","Short (one line)"],["medium","Medium (two lines in wrapped columns)"],["tall","Tall (four lines)"],["xtall","Extra tall (seven lines)"]].map(([h, l]) => `<button class="mi" data-h="${h}">${st.rowH===h?"✓":"<span style='width:1ch'></span>"} ${l}</button>`).join("")}`, p => {
         p.querySelectorAll("[data-h]").forEach(x => x.onclick = () => { st.rowH = x.dataset.h; closePop(); compute(); paint(); toolbar(); save(); }); });
     }
     function colMenu(b, i){

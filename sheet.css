@@ -177,6 +177,7 @@ kbd{font:500 12px/1 var(--mono);padding:3px 5px;border:1px solid var(--line);bor
 .sh.h-tall .lk .lkt{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .lk .lkf{display:flex;gap:4px;overflow:hidden;flex-wrap:nowrap}
 .sh.h-tall .lk .lkf{flex-wrap:wrap}
+.sh.h-xtall .lk .lkt{-webkit-line-clamp:6}
 .lk .btn{padding:2px 8px;font-size:13.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .sh:not(.h-medium):not(.h-tall) .lk{flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:8px}
 .sh-drawer .lk .lkt{white-space:normal;display:block}
