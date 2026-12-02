@@ -17,6 +17,7 @@
      views: { list(), save(view), remove(id), me },   // saved views (Supabase); optional
      remember: true,          // keep this person's layout in this browser
      onOpen(row), openLabel,  // "Open full record"
+     openCols: [key],         // v7.9: double-clicking a cell in these columns calls onOpen(row)
      drawer(row, el),         // add more to the expanded-row panel (notes, history …)
      bulk: [{ label, run(rows) }],
      toolbar(el),             // add host controls to the toolbar
@@ -321,12 +322,14 @@
       // cfg.bulkAlways (v6.97, Kyle Tue 24 Nov 2026: "a qualify button that would be grayed out unless a checkbox was clicked"):
       // the action buttons always show; each button's off(rows) returns why it can't run now (hover shows it, a click says it).
       if (cfg.bulkAlways) {
-        const rows = selectedRows(), offOf = b => !n ? (b.none || "Select at least one author row first") : (b.off ? b.off(rows) || "" : "");
+        // v7.9 (Kyle, Wed 2 Dec 2026: "this doesn't seem like a normal UI"): like Gmail / HubSpot / Airtable, the bar appears only
+        // once a row is ticked; a button that doesn't apply to the ticked rows shows greyed, with why on hover.
+        $bulk.hidden = !n; if (!n) return;
+        const rows = selectedRows(), offOf = b => b.off ? b.off(rows) || "" : "";
         const L = bulkList();
-        $bulk.hidden = false;
-        $bulk.innerHTML = `<b>${n ? `${n.toLocaleString()} row${n>1?"s":""} selected` : "Tick rows to act on them"}</b>
+        $bulk.innerHTML = `<b>${n.toLocaleString()} row${n>1?"s":""} selected</b>
           ${L.map((b,i) => { const why = offOf(b); return `<button class="btn sm ${i===0?"primary":""}" data-bh="${i}" ${why ? `aria-disabled="true" title="${esc(why)}"` : b.tip ? `title="${esc(b.tip)}"` : ""}>${esc(b.label)}</button>`; }).join("")}
-          ${n ? `<button class="btn sm" data-b="clear">Clear selection</button>` : ""}`;
+          <button class="btn sm" data-b="clear">Clear selection</button>`;
         $bulk.querySelector('[data-b="clear"]')?.addEventListener("click", () => { rowSel.clear(); paint(); });
         $bulk.querySelectorAll("[data-bh]").forEach(x => x.onclick = () => { const b = L[+x.dataset.bh], why = offOf(b);
           if (why) { say(why); return; } b.run(selectedRows()); });
@@ -642,7 +645,9 @@
       if (cfg.dock && !e.target.closest("a,button,input")) { const g = e.target.closest(".sh-row .sh-g"), oc = e.target.closest(".sh-c[data-r]");
         if (g || (oc && vc[+oc.dataset.c]?.key === (cfg.openKey || vc[0]?.key))) { const r = g ? +g.closest(".sh-row").dataset.ri : +oc.dataset.r;
           window.getSelection?.()?.removeAllRanges(); select(r, oc ? +oc.dataset.c : 0); openDrawer(vis[r]); return; } }
-      const c = e.target.closest(".sh-c[data-r]"); if (!c || e.target.closest("a,button")) return; select(+c.dataset.r, +c.dataset.c); startEdit(); }, sig);
+      const c = e.target.closest(".sh-c[data-r]"); if (!c || e.target.closest("a,button")) return;
+      if (cfg.onOpen && (cfg.openCols || []).includes(vc[+c.dataset.c]?.key)) { window.getSelection?.()?.removeAllRanges(); cfg.onOpen(vis[+c.dataset.r]); return; }   // v7.9
+      select(+c.dataset.r, +c.dataset.c); startEdit(); }, sig);
     window.addEventListener("mousemove", e => {
       if (!drag) return; const p = cellAt(e.clientX, e.clientY);
       const rc = $sc.getBoundingClientRect(); if (e.clientY > rc.bottom - 24) $sc.scrollTop += 18; else if (e.clientY < rc.top + HEAD + 10) $sc.scrollTop -= 18;
