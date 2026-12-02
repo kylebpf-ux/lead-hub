@@ -449,7 +449,9 @@
         selTxt = `${n.toLocaleString()} cells selected` + (nums.length ? ` · Sum ${nums.reduce((a,b)=>a+b,0).toLocaleString()} · Average ${(Math.round(nums.reduce((a,b)=>a+b,0)/nums.length*100)/100).toLocaleString()}` : "");
       } else if (sel && vc[sel.a.c] && vis[sel.a.r]) selTxt = `${esc(vc[sel.a.c].label)}${canEditCell(vc[sel.a.c], vis[sel.a.r]) ? "" : " (read-only)"}`;
       const vl = viewLabel(); if (vl !== lastLabel) { lastLabel = vl; cfg.onView?.(vl); }
-      $status.innerHTML = `<span class="sh-vname" title="The view you're looking at, and how many rows it shows">${esc(vl)}</span>${selTxt ? `<span>${selTxt}</span>` : ""}<span class="sh-saving ${statusErr?"err":""}">${busy ? "Saving…" : esc(statusMsg)}</span>`;
+      // v7.9 (Kyle, Wed 2 Dec 2026: "Maybe Total Rows - 21?"): the bar under the grid gives the row count, not the view's name again.
+      const shownN = vis.length, totalN = data.length, rowsTxt = shownN !== totalN ? `Rows: ${shownN.toLocaleString()} of ${totalN.toLocaleString()}` : `Total rows: ${totalN.toLocaleString()}`;
+      $status.innerHTML = `<span class="sh-vname">${rowsTxt}</span>${selTxt ? `<span>${selTxt}</span>` : ""}<span class="sh-saving ${statusErr?"err":""}">${busy ? "Saving…" : esc(statusMsg)}</span>`;
     }
     // The name of what's showing (v6.17): the saved view's name, or a short description of the filters and search.
     let lastLabel = null;
