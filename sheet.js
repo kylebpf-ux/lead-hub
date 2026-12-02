@@ -285,7 +285,7 @@
         ...list.map(v => `<button class="sh-vt" role="tab" data-vt="${esc(v.id)}" aria-selected="${v.id === viewId}" title="${esc(v.name)}${v.shared ? (v.seed_key ? " (team view)" : " (shared" + (v.mine ? "" : " by " + (v.ownerName || "a teammate")) + ")") : " (only you)"}">${esc(v.name)}</button>`),
         `<button class="sh-vt add" data-vadd title="Save the current filters and columns as a new view">+ view</button>`].join("");
       $vt.querySelectorAll("[data-vt]").forEach(b => b.onclick = () => useView(b.dataset.vt));
-      $vt.querySelector("[data-vadd]").onclick = e => pop(e.target, `<h4>Save as a new view</h4><div class="pane"><input type="text" data-n placeholder="Name, e.g. Agency to vet"><label class="chk"><input type="checkbox" data-sh checked> Share it with the team</label><button class="btn sm primary" data-a="new">Save view</button><p class="hint">Keeps the filters, sorting, columns and widths showing now. Never changes any data.</p></div>`, p => {
+      $vt.querySelector("[data-vadd]").onclick = e => pop(e.target, `<h4>Save as a new view</h4><div class="pane"><input type="text" data-n placeholder="Name, e.g. Agency to vet"><label class="chk"><input type="checkbox" data-sh checked> Share it with the team</label><button class="btn sm primary" data-a="new">Save view</button></div>`, p => {
         const go = async () => { const name = p.querySelector("[data-n]").value.trim(); if (!name) return p.querySelector("[data-n]").focus();
           try { const v = await cfg.views.save({ name, shared: p.querySelector("[data-sh]").checked, state: snap() }); closePop(); if (!viewId) defSt = snap(); viewId = v.id; await loadViews(); save(); say(`Saved the "${name}" view.`); } catch (err) { say("Couldn't save the view: " + err.message); } };
         p.querySelector('[data-a="new"]').onclick = go; p.querySelector("[data-n]").onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); go(); } }; setTimeout(() => p.querySelector("[data-n]").focus(), 0); });
@@ -737,7 +737,14 @@
     function pop(anchor, html, mount, at){
       closePop(); const p = document.createElement("div"); p.className = "sh-pop"; p.innerHTML = html; document.body.appendChild(p); popEl = p;
       const place = () => { const r = at ? { left: at.x, bottom: at.y, top: at.y } : anchor.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
-        let x = Math.min(r.left, innerWidth - pw - 12), y = r.bottom + 4; if (y + ph > innerHeight - 8) y = Math.max(8, (at ? at.y : r.top) - ph - 4); p.style.left = Math.max(8, x) + "px"; p.style.top = y + "px"; };
+        // v7.9: open below the button; go above only if it fits there without slipping under the app's top bar; otherwise stay
+        // below and scroll inside (Kyle's screenshot, Wed 2 Dec 2026: the Group menu opened above and was cut off).
+        const topMin = (document.querySelector("header.bar")?.getBoundingClientRect().bottom || 0) + 8;
+        const below = innerHeight - 8 - (r.bottom + 4), above = (at ? at.y : r.top) - 4 - topMin;
+        let x = Math.min(r.left, innerWidth - pw - 12), y = r.bottom + 4; p.style.maxHeight = "";
+        if (ph > below && ph <= above) y = (at ? at.y : r.top) - ph - 4;
+        else if (ph > below) { p.style.maxHeight = Math.max(160, below) + "px"; p.style.overflowY = "auto"; }
+        p.style.left = Math.max(8, x) + "px"; p.style.top = y + "px"; };
       p.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); closePop(); $sc.focus({ preventScroll:true }); } });
       mount?.(p, place); place(); setTimeout(() => p.querySelector("input:not([type=checkbox]),select,button.mi")?.focus(), 0); return p;
     }
@@ -778,12 +785,12 @@
         draw();
       };
     }
-    function filterPop(b){ pop(b, `<h4>Filter rows</h4><div class="pane"><div class="conds"></div><div class="row"><button class="btn sm" data-add>+ Add a filter</button><button class="btn sm" data-clear>Clear all</button></div><p class="hint">Rows that don't match are hidden, not deleted.</p></div>`,
+    function filterPop(b){ pop(b, `<h4>Filter rows</h4><div class="pane"><div class="conds"></div><div class="row"><button class="btn sm" data-add>+ Add a filter</button><button class="btn sm" data-clear>Clear all</button></div></div>`,
       condEditor(st.filters, () => { compute(); paint(); toolbar(); save(); })); }
-    function colorsPop(b){ pop(b, `<h4>Color rows or cells</h4><div class="pane"><div class="conds"></div><div class="row"><button class="btn sm" data-add>+ Add a color rule</button><button class="btn sm" data-clear>Clear all</button></div><p class="hint">The first rule that matches wins. Colors are only for this view.</p></div>`,
+    function colorsPop(b){ pop(b, `<h4>Color rows or cells</h4><div class="pane"><div class="conds"></div><div class="row"><button class="btn sm" data-add>+ Add a color rule</button><button class="btn sm" data-clear>Clear all</button></div></div>`,
       condEditor(st.colors, () => { paint(); toolbar(); save(); }, { colors:true })); }
     function sortPop(b){
-      pop(b, `<h4>Sort rows</h4><div class="pane"><div class="srt"></div><div class="row"><button class="btn sm" data-add>+ Add a sort</button><button class="btn sm" data-clear>Clear</button></div><p class="hint">Tip: click a column heading to sort by it. Shift-click adds a second sort.</p></div>`, (p, place) => {
+      pop(b, `<h4>Sort rows</h4><div class="pane"><div class="srt"></div><div class="row"><button class="btn sm" data-add>+ Add a sort</button><button class="btn sm" data-clear>Clear</button></div></div>`, (p, place) => {
         const draw = () => { const el = p.querySelector(".srt");
           el.innerHTML = st.sort.map((s, i) => `<div class="cond" data-i="${i}"><span class="hint">${i ? "then by" : "Sort by"}</span><select data-k>${colOpts(s.key)}</select><select data-d><option value="asc" ${s.dir==="asc"?"selected":""}>A → Z, 1 → 9</option><option value="desc" ${s.dir==="desc"?"selected":""}>Z → A, 9 → 1</option></select>${i?`<button class="x" data-up title="Move up">↑</button>`:""}<button class="x" data-del title="Remove">×</button></div>`).join("") || `<p class="hint">Not sorted. Rows are in their original order.</p>`;
           el.querySelectorAll(".cond").forEach(c => { const s = st.sort[+c.dataset.i];
@@ -796,13 +803,13 @@
         draw(); });
     }
     function groupPop(b){
-      pop(b, `<h4>Group rows</h4><div class="pane"><select data-g><option value="">Don't group</option>${colOpts(st.group, c => c.type !== "long")}</select>${st.group?`<div class="row"><button class="btn sm" data-all="0">Expand all</button><button class="btn sm" data-all="1">Collapse all</button></div>`:""}<p class="hint">Rows with the same value sit together under a heading with a count. Click a heading to fold it.</p></div>`, p => {
+      pop(b, `<h4>Group rows</h4><div class="pane"><select data-g><option value="">Don't group</option>${colOpts(st.group, c => c.type !== "long")}</select>${st.group?`<div class="row"><button class="btn sm" data-all="0">Expand all</button><button class="btn sm" data-all="1">Collapse all</button></div>`:""}</div>`, p => {
         p.querySelector("[data-g]").onchange = e => { st.group = e.target.value; st.collapsed = []; full(); save(); groupPop(b); };
         p.querySelectorAll("[data-all]").forEach(x => x.onclick = () => { st.collapsed = x.dataset.all === "1" ? [...new Set(data.map(r => text(byKey[st.group], r) || "(empty)"))] : []; compute(); paint(); save(); });
       });
     }
     function fieldsPop(b){
-      pop(b, `<h4>Columns</h4><div class="pane"><input type="text" data-q placeholder="Find a column"><div class="row"><button class="btn sm" data-show>Show all</button><button class="btn sm" data-hide>Hide all</button></div><div class="opts fl" style="max-height:340px"></div><p class="hint">Tick to show. Drag a name to reorder, or drag a column heading in the sheet.</p></div>`, (p, place) => {
+      pop(b, `<h4>Columns</h4><div class="pane"><input type="text" data-q placeholder="Find a column"><div class="row"><button class="btn sm" data-show>Show all</button><button class="btn sm" data-hide>Hide all</button></div><div class="opts fl" style="max-height:340px"></div></div>`, (p, place) => {
         const draw = () => { const q = p.querySelector("[data-q]").value.toLowerCase(); const el = p.querySelector(".fl");
           el.innerHTML = st.order.map(k => byKey[k]).filter(c => c && c.label.toLowerCase().includes(q)).map(c => `<label class="chk" draggable="true" data-k="${esc(c.key)}"><span style="cursor:grab;color:var(--muted)">⠿</span><input type="checkbox" ${st.hidden.includes(c.key)?"":"checked"}> ${esc(c.label)}${c.editable?"":` <span class="hint">read-only</span>`}</label>`).join("");
           el.querySelectorAll("label[data-k]").forEach(l => { const k = l.dataset.k;
@@ -939,7 +946,7 @@
         ${views.map(v => `<button class="mi" data-v="${esc(v.id)}">${v.id===viewId?"✓ ":""}${esc(v.name)}${v.shared?` <span class="hint">shared${v.mine?"":" by " + esc(v.ownerName || "a teammate")}</span>`:""}</button>`).join("")}<hr>
         ${cur && mine(cur) ? `<button class="mi" data-a="update">Save changes to "${esc(cur.name)}"</button><button class="mi" data-a="share">${cur.shared?"Stop sharing it with the team":"Share it with the team"}</button><button class="mi danger" data-a="del">Delete "${esc(cur.name)}"…</button><hr>` : ""}
         <div class="pane"><input type="text" data-n placeholder="Name for a new view, e.g. My leads to vet"><label class="chk"><input type="checkbox" data-sh> Share it with the team</label><button class="btn sm primary" data-a="new">Save this layout as a new view</button>
-        <p class="hint">A view keeps the filters, sorting, grouping, colors, column order and widths. Changing a view never changes any data.</p></div>`, p => {
+        </div>`, p => {
         p.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { closePop(); useView(x.dataset.v); const v = views.find(v => v.id === viewId); say(v ? `Showing the "${v.name}" view.` : "Showing the default view."); });
         p.querySelector('[data-a="new"]').onclick = async () => { const name = p.querySelector("[data-n]").value.trim(); if (!name) return p.querySelector("[data-n]").focus();
           try { const v = await cfg.views.save({ name, shared: p.querySelector("[data-sh]").checked, state: snap() }); closePop(); viewId = v.id; await loadViews(); save(); say(`Saved the "${name}" view.`); } catch (e) { say("Couldn't save the view: " + e.message); } };

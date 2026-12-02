@@ -5520,7 +5520,7 @@ body.side-mini .side .navb a{padding-left:0}
     const cols = [
       { key: "row_number", label: "Row", type: "number", width: 60 },
       { key: "_next", label: "Next step", width: 190, get: r => nextStep(r) },
-      { key: "_ranks", label: "Best rank", type: "number", width: 150, get: r => bestRank(r)?.rank ?? null,
+      { key: "_ranks", label: "Best rank", type: "number", width: 200, get: r => bestRank(r)?.rank ?? null,
         text: r => { const b = bestRank(r); return b ? `#${b.rank.toLocaleString()} · ${dayOf(b.on)}` : ""; },
         html: r => { const b = bestRank(r); return b ? `#${b.rank.toLocaleString()} <span class="muted">· ${esc(dayOf(b.on))}</span>` : ""; },
         hint: "The author's best Kindle rank on file and the day it was read. Hover for every book's rank; double-click for the books, ranks and author details." },
