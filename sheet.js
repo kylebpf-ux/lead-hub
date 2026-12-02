@@ -266,7 +266,7 @@
         <span class="sh-sep"></span>
         <button class="sh-tb" data-t="undo" title="Undo (${MOD}+Z)" ${undo.length?"":"disabled"} aria-label="Undo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
         <button class="sh-tb" data-t="redo" title="Redo (${MOD}+Shift+Z)" ${redo.length?"":"disabled"} aria-label="Redo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
-        <button class="sh-tb" data-t="help" title="Keyboard shortcuts (?)">?</button><span class="sh-host"></span>`;
+<span class="sh-host"></span>`;
       const q = $bar.querySelector(".sh-search");
       q.oninput = () => { st.q = q.value; compute(); paint(); save(); };
       q.onkeydown = e => { if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); if (vis.length) { sel = { a:{r:0,c:0}, f:{r:0,c:0} }; remember(); paint(); $sc.focus(); } } if (e.key === "Escape") { q.value = ""; q.oninput(); } };
@@ -310,8 +310,7 @@
         ["height", `↕ Row height: ${({ short:"short", medium:"medium", tall:"tall", xtall:"extra tall" })[st.rowH]}`],
         boardCols().length && ["mode", st.mode === "board" ? "▦ Back to the sheet" : "▥ Board (cards in lanes)"],
         ["find", `⌕ Find &amp; replace <kbd>${MOD}+Shift+F</kbd>`], ["export", "⤓ Download"],
-        ["undo", `↶ Undo <kbd>${MOD}+Z</kbd>`, !undo.length], ["redo", `↷ Redo <kbd>${MOD}+Shift+Z</kbd>`, !redo.length],
-        ["help", "? Keyboard shortcuts <kbd>?</kbd>"]].filter(Boolean);
+        ["undo", `↶ Undo <kbd>${MOD}+Z</kbd>`, !undo.length], ["redo", `↷ Redo <kbd>${MOD}+Shift+Z</kbd>`, !redo.length]].filter(Boolean);
       pop(b, items.map(([t, l, off]) => `<button class="mi" data-mt="${t}" ${off ? "disabled" : ""}>${l}</button>`).join(""), p => {
         p.querySelectorAll("[data-mt]").forEach(x => x.onclick = () => { const t = x.dataset.mt; closePop(); ACT[t](b); }); });
     }
@@ -924,10 +923,7 @@
           if (ok) say(`Changed ${c.label} for ${rows.length} rows.`); };
       });
     }
-    function helpPop(b){
-      const K = [["Arrow keys","Move"],["Shift + arrows","Select more cells"],[`${MOD} + arrows`,"Jump to the edge"],["Enter or F2","Edit the cell (Enter again saves and moves down)"],["Type anything","Replace the cell with what you type"],["Tab / Shift+Tab","Save and move right / left"],["Escape","Cancel the edit"],["Delete","Clear the selected cells"],
-        [`${MOD} + C / X / V`,"Copy, cut, paste (works with Google Sheets and Excel)"],[`${MOD} + D`,"Fill down"],["Drag the blue square","Fill down or across"],[`${MOD} + Z`,"Undo"],[`${MOD} + Shift + Z`,"Redo"],[`${MOD} + A`,"Select every cell"],["Space","Expand the row"],[`${MOD} + F`,"Search"],[`${MOD} + Shift + F`,"Find and replace"],
-        ["Click a heading","Sort (again to reverse); Shift-click for a second sort"],["Drag a heading","Move the column"],["Drag a heading's edge","Resize (double-click to fit)"],["Right-click a cell","More actions"],["Click the bottom row","Choose a count, sum or average"]];
+    function helpPop(b){ const K = SHORTCUTS();
       pop(b, `<h4>Shortcuts</h4><div class="sh-help">${K.map(([k, d]) => `<kbd>${esc(k)}</kbd><span>${esc(d)}</span>`).join("")}</div>`);
     }
 
@@ -1043,5 +1039,10 @@
       currentView: () => views.find(v => v.id === viewId) || null,
     };
   }
-  window.Sheet = { create, parseTSV };
+  // The keyboard and mouse shortcuts: the ? key opens them on a sheet, and the Help page lists them (v7.9: the ? button left the
+  // toolbar; Kyle, Wed 2 Dec 2026: "remove the ? ... move it to a help section").
+  function SHORTCUTS(){ return [["Arrow keys","Move"],["Shift + arrows","Select more cells"],[`${MOD} + arrows`,"Jump to the edge"],["Enter or F2","Edit the cell (Enter again saves and moves down)"],["Type anything","Replace the cell with what you type"],["Tab / Shift+Tab","Save and move right / left"],["Escape","Cancel the edit"],["Delete","Clear the selected cells"],
+        [`${MOD} + C / X / V`,"Copy, cut, paste (works with Google Sheets and Excel)"],[`${MOD} + D`,"Fill down"],["Drag the blue square","Fill down or across"],[`${MOD} + Z`,"Undo"],[`${MOD} + Shift + Z`,"Redo"],[`${MOD} + A`,"Select every cell"],["Space","Expand the row"],[`${MOD} + F`,"Search"],[`${MOD} + Shift + F`,"Find and replace"],
+        ["Click a heading","Sort (again to reverse); Shift-click for a second sort"],["Drag a heading","Move the column"],["Drag a heading's edge","Resize (double-click to fit)"],["Right-click a cell","More actions"],["Click the bottom row","Choose a count, sum or average"]]; }
+  window.Sheet = { create, parseTSV, shortcuts: SHORTCUTS };
 })();
