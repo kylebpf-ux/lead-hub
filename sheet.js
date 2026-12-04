@@ -138,7 +138,13 @@
     function setColumns(list){
       cols = list.map(c => ({ type:"text", ...c, width: c.width || W[c.type || "text"] || 180 }));
       byKey = Object.fromEntries(cols.map(c => [c.key, c]));
-      const known = st.order.filter(k => byKey[k]); cols.forEach(c => { if (!known.includes(c.key)) known.push(c.key); }); st.order = known;
+      // v7.19: a column the saved layout doesn't know yet goes in at its place in the sheet's own order (after the column before
+      // it), not at the far end
+      const known = st.order.filter(k => byKey[k]);
+      cols.forEach((c, i) => { if (known.includes(c.key)) return; let at = 0;
+        for (let j = i - 1; j >= 0; j--) { const p = known.indexOf(cols[j].key); if (p >= 0) { at = p + 1; break; } }
+        known.splice(at, 0, c.key); });
+      st.order = known;
     }
     const opts = c => (typeof c.options === "function" ? c.options() : c.options || []).map(o => o && typeof o === "object" ? { v:o.value, l:String(o.label ?? o.value) } : { v:o, l:String(o) });
     const val = (c, row) => c.get ? c.get(row) : row[c.key];
@@ -738,9 +744,6 @@
       if (k === "Delete" || k === "Backspace") { e.preventDefault(); clearRange(); return; }
       if (k === " ") { e.preventDefault(); const col = vc[sel.a.c]; if (col.type === "check") startEdit(); else openDrawer(vis[sel.a.r]); return; }
       if (k === "?" ) { e.preventDefault(); helpPop(anchor("help")); return; }
-      // cfg.onKey (v7.18, Qualify's A / D / 1 / 2 / 3): a page's own one-key actions on the row under the cursor; it returns true
-      // when it used the key, and only then does the key not start typing in the cell.
-      if (cfg.onKey && k.length === 1 && !m && !e.altKey && vis[sel.a.r] && cfg.onKey(k, vis[sel.a.r], vc[sel.a.c]) === true) { e.preventDefault(); return; }
       if (k.length === 1 && !m && !e.altKey) { e.preventDefault(); startEdit(k); }
     }, sig);
     const ours = () => root.isConnected && (document.activeElement === $sc) && !editing;
@@ -949,9 +952,14 @@
     function save(){ if (!cfg.remember) return; try { localStorage.setItem(LS, JSON.stringify({ viewId, st: snap(), def: viewId ? (defSt || null) : null })); } catch {} }
     // A view's state may name its columns with show: [keys] (v6.21, the team's stage views): those show, in that order, and the
     // rest are hidden, so a view doesn't have to list every column the sheet has.
+    // v7.19: a saved layout or view hides only the columns it hid itself; a column added since it was saved follows the sheet's
+    // defaults (shown, unless the sheet starts it hidden)
+    function newCols(saved){ const o = saved && saved.order || []; if (!o.length) return;
+      const fresh = cfg.columns.map(c => c.key).filter(k => !o.includes(k)), dh = (cfg.defaults || {}).hidden || [];
+      if (fresh.length) st.hidden = [...(st.hidden || []).filter(k => !fresh.includes(k)), ...fresh.filter(k => dh.includes(k))]; }
     function apply(s){ s = clone(s || {}); if (Array.isArray(s.show)) { const keys = cfg.columns.map(c => c.key), sh = s.show.filter(k => keys.includes(k));
         s.order = [...sh, ...keys.filter(k => !sh.includes(k))]; s.hidden = keys.filter(k => !sh.includes(k)); delete s.show; }
-      st = { ...baseState(), ...s, q: st.q }; setColumns(cfg.columns); full(); }
+      st = { ...baseState(), ...s, q: st.q }; newCols(s); setColumns(cfg.columns); full(); }
     async function loadViews(){ if (!cfg.views) return; try { views = await cfg.views.list(); } catch { views = []; } toolbar(); statusBar(); }
     function viewsPop(b){
       const cur = views.find(v => v.id === viewId), mine = v => v.mine;
@@ -1042,7 +1050,7 @@
     // Leaving the screen closes a docked pane (it lives on the page body, not inside the sheet).
     addEventListener("hashchange", () => setTimeout(() => { if (!root.isConnected) destroy(); }, 0), sig);
     setColumns(cfg.columns);
-    if (cfg.remember) { try { const s = JSON.parse(localStorage.getItem(LS) || "null"); if (s) { viewId = s.viewId || ""; st = { ...baseState(), ...s.st, q:"" }; if (cfg.freshFilters) { const b = baseState(); if (s.viewId && s.def) st = { ...baseState(), ...s.def, q:"" }; viewId = ""; st.filters = b.filters; st.conj = b.conj; st.group = b.group; st.collapsed = []; } setColumns(cfg.columns); } } catch {} }
+    if (cfg.remember) { try { const s = JSON.parse(localStorage.getItem(LS) || "null"); if (s) { viewId = s.viewId || ""; st = { ...baseState(), ...s.st, q:"" }; if (cfg.freshFilters) { const b = baseState(); if (s.viewId && s.def) st = { ...baseState(), ...s.def, q:"" }; viewId = ""; st.filters = b.filters; st.conj = b.conj; st.group = b.group; st.collapsed = []; } newCols({ order: st.order }); setColumns(cfg.columns); } } catch {} }
     data = cfg.rows || []; measureAuto(); full(); loadViews();
     return {
       el: root, setRows, selectedRows, destroy,
@@ -1053,7 +1061,7 @@
       refresh: () => full(), fit, viewLabel, focus: () => $sc.focus(), status(m){ statusMsg = m; statusErr = false; statusBar(); },
       clearChanges(){ chg = {}; paint(); }, edit: (list, o) => commit(list, o), changes: () => ({ ...chg }), openRow: row => openDrawer(row), redrawDrawer: () => openDrawer.redraw?.(),
       currentView: () => views.find(v => v.id === viewId) || null,
-      // v7.18: where the cursor is, and put it on a row (Qualify moves to the next author after A or D)
+      // v7.18: where the cursor is, and put it on a row
       cursor: () => sel && vis[sel.a.r] ? { row: vis[sel.a.r], r: sel.a.r, c: sel.a.c } : null,
       selectAt(r, c){ if (!vis.length) return; select(r, c ?? (sel ? sel.a.c : 0)); $sc.focus({ preventScroll:true }); },
     };
