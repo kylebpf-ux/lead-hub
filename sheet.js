@@ -111,6 +111,7 @@
       const m = (t, font) => { cv.font = font; return cv.measureText(t).width; };
       autoW = {};
       for (const c of cols) {
+        if (c.fixed) continue;   // v7.19: a column of buttons keeps its own width
         let body = 0;
         if (c.type === "check") body = 22;
         else { const ws = [];
