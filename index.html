@@ -1076,6 +1076,7 @@ body.side-mini .side .navb a{padding-left:0}
       q("access requests", sb.from("access_requests").select("*").order("requested_at", { ascending: false }).limit(50)).then(must),
       q("invites", sb.from("team_invitations").select("*").order("invited_at", { ascending: false }).limit(50)).then(must),
       q("access history", sb.from("team_access_events").select("*").order("at", { ascending: false }).limit(25)).then(must)]) : [[], [], []];
+    if (!main.isConnected) return;   // the screen was redrawn while this loaded
     const nm = id => (team.find(t => t.id === id) || {}).name || "";
     const unlinked = team.filter(t => !t.auth_user);
     const linkOpts = (cur) => `<option value="">New team row</option>` + unlinked.map(t => `<option value="${t.id}" ${t.id === cur ? "selected" : ""}>${esc(t.name)}${t.email ? " (" + esc(t.email) + ")" : ""}</option>`).join("");
@@ -1125,14 +1126,14 @@ body.side-mini .side .navb a{padding-left:0}
         their own. Every step is kept under Access history.`)}</div>`;
     if (!admin) return;
     const send = async email => { const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } }); return error; };
-    const form = document.getElementById("tmInvForm");
-    document.getElementById("tmInvite").onclick = () => { form.hidden = false; document.getElementById("tiEmail").focus(); };
-    document.getElementById("tiCancel").onclick = () => { form.hidden = true; };
-    document.getElementById("tiLink").onchange = e => { const t = team.find(x => x.id === e.target.value); if (t && !document.getElementById("tiName").value) document.getElementById("tiName").value = t.name; };
-    document.getElementById("tmInvF").onsubmit = async e => {
+    const form = main.querySelector("#tmInvForm");
+    main.querySelector("#tmInvite").onclick = () => { form.hidden = false; main.querySelector("#tiEmail").focus(); };
+    main.querySelector("#tiCancel").onclick = () => { form.hidden = true; };
+    main.querySelector("#tiLink").onchange = e => { const t = team.find(x => x.id === e.target.value); if (t && !main.querySelector("#tiName").value) main.querySelector("#tiName").value = t.name; };
+    main.querySelector("#tmInvF").onsubmit = async e => {
       e.preventDefault(); const b = e.target.querySelector("button[type=submit]"); b.disabled = true;
-      const email = document.getElementById("tiEmail").value.trim();
-      const r = await sb.rpc("team_invite", { p_email: email, p_name: document.getElementById("tiName").value, p_role: document.getElementById("tiRole").value, p_team: document.getElementById("tiLink").value || null });
+      const email = main.querySelector("#tiEmail").value.trim();
+      const r = await sb.rpc("team_invite", { p_email: email, p_name: main.querySelector("#tiName").value, p_role: main.querySelector("#tiRole").value, p_team: main.querySelector("#tiLink").value || null });
       if (r.error) { b.disabled = false; return toast("Couldn't invite: " + r.error.message); }
       const err = await send(email);
       toast(err ? `Invite saved, but the sign-in email didn't go (${err.message}). Use Resend in a few minutes.` : `Invite sent to ${email}.`); teamView(); };
