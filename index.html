@@ -5625,8 +5625,8 @@ body.side-mini .side .navb a{padding-left:0}
     .orsteps button b{display:block;color:var(--ink);font-size:13px}.orsteps button[aria-current]{border-color:var(--accent);background:var(--accent-soft)}
     .orpane input,.orpane textarea{width:100%;box-sizing:border-box}.orpane textarea{min-height:260px;line-height:1.5}
     .orbtns{display:flex;gap:8px;flex-wrap:wrap}.orsel{font-size:13px}
-    .orrow{display:grid;grid-template-columns:minmax(0,1.4fr) 1fr 1fr 1fr 1.2fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:baseline}
-    @media (max-width:1000px){.orcols{flex-direction:column}.orpane{width:auto;position:static;max-height:none}.orrow{grid-template-columns:1fr 1fr}}</style>`;
+    .orrow>span{overflow-wrap:anywhere;min-width:0}.orrow{display:grid;grid-template-columns:minmax(0,1.7fr) 1.2fr .8fr 1fr 1fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:baseline}
+    @media (max-width:1300px){.orpane{width:380px}}@media (max-width:1000px){.orcols{flex-direction:column}.orpane{width:auto;position:static;max-height:none}.orrow{grid-template-columns:1fr 1fr}}</style>`;
   function orChips(c){
     const rp = slRamp(c.ramp, etToday()), live = rp.now && rp.now.per_mailbox_per_day > 0;
     const plus = ((c.set.send_test_allowlist || "kylebpf@gmail.com").split(",")[0] || "").trim().replace("@", "+<lead>@");
@@ -5900,7 +5900,7 @@ body.side-mini .side .navb a{padding-left:0}
       const u = "https://mail.google.com/mail/u/?authuser=" + encodeURIComponent(mb);
       return t.thread_id && t.from_mailbox === mb ? `${u}#all/${encodeURIComponent(t.thread_id)}` : `${u}#search/${encodeURIComponent("from:" + (r.from_address || ""))}`; };
     function render(){
-      const list = listOf(R.f), open = list.find(x => x.id === R.open) || null; if (!open) R.open = null;
+      const list = listOf(R.f), open = list.find(x => x.id === R.open) || replies.find(x => x.id === R.open) || null; if (!open) R.open = null;   // the pane stays open after Mark answered
       const row = x => x._b
         ? `<tr class="r ${x.id === R.open ? "cur" : ""}" data-open="${x.id}"><td><b>${esc(x.leads.name)}</b></td><td>${esc(fmtDate(x.occurred_at))}</td><td><span class="orp bad">BOUNCE${x.bounce_type ? " · " + esc(x.bounce_type.toUpperCase()) : ""}</span></td><td title="${esc(x.detail || "")}">${esc(String(x.detail || "").slice(0, 90))}</td><td></td></tr>`
         : `<tr class="r ${x.id === R.open ? "cur" : ""}" data-open="${x.id}"><td><b>${esc(x.leads?.name || x.from_address || "Someone")}</b></td><td>${esc(fmtDate(x.received_at || x.created_at))}</td>
@@ -6015,7 +6015,7 @@ body.side-mini .side .navb a{padding-left:0}
       ${[...groups.entries()].map(groupHtml).join("") || `<p class="muted" style="margin:0">No approved emails. <a href="#emails">Emails</a></p>`}
       <section class="panel"><header><h3>Mailboxes</h3></header>
         <div class="orrow muted" style="font-size:12px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.05em"><span>Mailbox</span><span>Warm-up</span><span>This week's limit</span><span>Reading replies</span><span>Last read</span></div>
-        ${(d.boxes || []).filter(b => b.active || b.purpose !== "Test").map(boxRow).join("")}</section>
+        ${(d.boxes || []).filter(b => b.active || b.purpose !== "Test").sort((a, b) => (a.purpose === "Test") - (b.purpose === "Test")).map(boxRow).join("")}</section>
       ${sl ? `<section class="panel" ${(d.rem || []).length ? 'style="border:2px solid var(--warn)"' : ""}><header><h3>Remove from Smartlead${(d.rem || []).length ? ` (${d.rem.length})` : ""}</h3></header>
           ${(d.rem || []).map(r => { const it = r.smartlead_export_items || {}, ex = it.smartlead_exports || {};
             return `<div class="inline" style="gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1"><b><a href="#lead/${it.lead}">${esc(it.leads?.name || "A lead")}</a></b> (${esc(it.csv_email || "")}) · <b>${esc(ex.campaign_name || "")}</b>${ex.sender ? " · " + esc(S.team[ex.sender] || "") : ""}<br><span class="muted" style="font-size:13.5px">${esc(r.reason)} · ${esc(fmtTime(r.found_at))}</span></span>${can ? `<button class="btn sm" data-done="${r.id}">Removed in Smartlead ✓</button>` : ""}</div>`; }).join("") || `<p class="muted" style="margin:0">Nothing to remove.</p>`}</section>
