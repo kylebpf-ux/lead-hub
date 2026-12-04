@@ -5718,7 +5718,7 @@ body.side-mini .side .navb a{padding-left:0}
     const clOf = r => clView().hide ? null : CL[r.id] || null;
     const clearRows = () => rows.filter(r => clOf(r)?.clear_status === "Clear" && !r.lead && r.decision === "Waiting");
     const clTip = r => { const x = clOf(r); if (!x) return "";
-      return [x.deciding_rank ? `Deciding rank: #${Number(x.deciding_rank).toLocaleString()}${x.deciding_title ? " · " + x.deciding_title : ""} · read ${x.rank_confidence}` : "",
+      return [x.clear_status === "Look closer" && (x.flags || []).length ? (x.flags || []).join("\n") : "", x.deciding_rank ? `Deciding rank: #${Number(x.deciding_rank).toLocaleString()}${x.deciding_title ? " · " + x.deciding_title : ""} · read ${x.rank_confidence}` : "",
         x.near_cut ? `Within ${Number(x.margin)}% of the #${Number(x.near_cut).toLocaleString()} cut-off` : "", x.gate_why ? "Gatekeeper: " + x.gate_why : ""].filter(Boolean).join("\n"); };
     const rateLine = () => { if (clView().hide || !(CR || []).length) return "";
       const g = k => (CR || []).find(x => x.clear_status === k), part = (k, l) => { const x = g(k); return x ? `${l} ${Number(x.changed)} of ${Number(x.approved)}` : ""; };
@@ -5828,7 +5828,7 @@ body.side-mini .side .navb a{padding-left:0}
         hint: "Claude's suggestion until you change it. Approve uses what's here. \"Waiting on screenshot\": the program depends on Amazon ranks; add the screenshot (Claude records the ranks) or pick the program yourself." },
       F("tier_reason"),
       // v7.18: Claude's Clear / Look closer with each reason as a chip (Look closer sorts first), then one-click links
-      { key: "_clear", label: "Clear / Look closer", width: 280, get: r => clOf(r)?.clear_status || "",
+      { key: "_clear", label: "Clear / Look closer", width: 400, get: r => clOf(r)?.clear_status || "",
         text: r => { const x = clOf(r); return x ? [x.clear_status, ...(x.flags || [])].join(" · ") : ""; },
         html: r => { const x = clOf(r); if (!x) return "";
           return x.clear_status === "Clear" ? `<span class="pill g-Clear">Clear</span>` : `<span class="pill g-Check">Look closer</span> ` + (x.flags || []).map(f => `<span class="sh-chip">${esc(f)}</span>`).join(""); } },
@@ -5901,7 +5901,8 @@ body.side-mini .side .navb a{padding-left:0}
       onOpen: r => showDetails(r.name, { research_row: r.id }), openLabel: "See books, ranks and author details",
       openCols: ["_ranks"],
       // v7.18 keys on the row under the cursor: A approves, D disqualifies (then the next author), 1 / 2 / 3 set the Program
-      onKey: (k, r) => { if (!E) return false; const key = k.toLowerCase();
+      onKey: (k, r) => { if (!E || r.lead || r.decision !== "Waiting") return false; const key = k.toLowerCase();
+        if (S.qBusy && "ad123".includes(key)) return true;   // one decision at a time
         if (key === "a" || key === "d") { keyDecide(r, key === "a" ? "Approved" : "Not a fit"); return true; }
         const P = { "1": "Agency", "2": "Pathfinders", "3": "Groundbreakers" }[k];
         if (P) { api.edit([{ row: r, key: "program_confirmed", value: P }]); return true; }
@@ -5920,7 +5921,7 @@ body.side-mini .side .navb a{padding-left:0}
         if (pc.length) {
           const need = pc.filter(c => { const cl = (c.row.f || {}).tier_suggested; return cl && (c.value || cl) !== cl; });
           const why = need.length ? await askReason(need.length === 1 ? need[0].row : null, need.length === 1 ? need[0].value : null) : null;
-          if (need.length && !why) throw new Error("Program not changed");
+          if (need.length && !why) { api.focus(); throw new Error("Program not changed"); }
           for (const v of [...new Set(pc.map(c => c.value || null))]) {
             const { error } = await sb.rpc("qualify_set_program", { p_rows: pc.filter(c => (c.value || null) === v).map(c => c.row.id), p_program: v, p_reason: why?.reason || null, p_reason_text: why?.text || null });
             if (error) errs.push(error.message); }
@@ -5952,7 +5953,7 @@ body.side-mini .side .navb a{padding-left:0}
           if (r.lead && ["Approved", "Not a fit"].includes(r.decision)) decide.push({ r, d: r.decision });   // re-apply to the lead
         });
         for (const d of [...new Set(decide.map(x => x.d))]) { const err = await vetRows(decide.filter(x => x.d === d).map(x => x.r), d); if (err) errs.push(err); }
-        api.setRows(rows); document.getElementById("rhead").innerHTML = head(); wirePick();
+        api.setRows(rows); document.getElementById("rhead").innerHTML = head(); wirePick(); if (pc.length) api.focus();
         if (errs.length) throw new Error(errs.slice(0, 2).join(". ") + (errs.length > 2 ? ` (and ${errs.length - 2} more)` : ""));
       },
       bulk: E ? [
@@ -5999,9 +6000,13 @@ body.side-mini .side .navb a{padding-left:0}
       },
     });
     async function keyDecide(r, d){
-      const at = api.cursor();
+      const at = api.cursor(); S.qBusy = true;
+      try { await keyDecide1(r, d, at); } finally { S.qBusy = false; api.focus(); }
+    }
+    async function keyDecide1(r, d, at){
       if (d === "Approved" && !r.program_confirmed && !(r.f || {}).tier_suggested) return toast("Pick a Program first (1, 2 or 3).");
       const why = d === "Not a fit" ? await pickNotFit(r.name) : null; if (d === "Not a fit" && !why) return;
+      toast(d === "Approved" ? `Approving ${r.name}…` : `Disqualifying ${r.name}…`);
       const err = await vetRows([r], d, why, { how: d === "Approved" ? "Key A" : "Key D" }); if (err) return toast(err);
       if (at) api.selectAt(Math.min(at.r, api.visibleRows().length - 1), at.c);
     }
