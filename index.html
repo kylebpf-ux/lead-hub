@@ -5827,8 +5827,8 @@ body.side-mini .side .navb a{padding-left:0}
         hint: "Claude's suggestion until you change it. Approve uses what's here. \"Waiting on screenshot\": the program depends on Amazon ranks; add the screenshot (Claude records the ranks) or pick the program yourself." },
       { ...F("tier_reason"), width: 240 },
       // v7.19 (Kyle, Fri 4 Dec 2026: "We should use the UI"): Approve / Disqualify on the row itself, only at "Check, then approve"
-      { key: "_act", label: "Decision", width: 200, get: r => rowDecide(r) ? "Approve · Disqualify" : "",
-        html: r => rowDecide(r) ? `<button class="btn sm primary" type="button" data-qact="Approved" data-qid="${esc(r.id)}">Approve</button> <button class="btn sm" type="button" data-qact="Not a fit" data-qid="${esc(r.id)}">Disqualify</button>` : "" },
+      { key: "_act", label: "Decision", width: 220, get: r => rowDecide(r) ? "Approve · Disqualify" : "",
+        html: r => rowDecide(r) ? `<button class="btn sm primary" type="button" style="padding:1px 8px" data-qact="Approved" data-qid="${esc(r.id)}">Approve</button><button class="btn sm" type="button" style="padding:1px 8px" data-qact="Not a fit" data-qid="${esc(r.id)}">Disqualify</button>` : "" },
       { key: "name", label: "Author", width: 200 },
       // v7.5 (Kyle, Tue 1 Dec 2026: "just make it changed at date, or last updated ... whatever we have in airtable"): Airtable's
       // "Last modified". Each step's own dates stay in the history (research steps, Qualify requests, the change log).
