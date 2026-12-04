@@ -3899,7 +3899,7 @@ body.side-mini .side .navb a{padding-left:0}
     const waitLine = st.waiting ? `${st.waiting} waiting in your Qualify line` : "Nobody is waiting in your Qualify line";
     const blocked = st.stopped ? `Amazon stopped for today: ${st.stopped}` : st.hold ? "Amazon checks are on hold for everyone (Settings › Team rules › Qualify)"
       : st.mac_busy ? "Claude is checking an author on your Mac right now" : st.pages_today >= st.cap ? `Today's Amazon pages are used up (${st.pages_today} of ${st.cap})` : "";
-    main.innerHTML = `<div class="view" style="gap:12px;max-width:980px">
+    main.innerHTML = `<div class="view" style="gap:12px;max-width:980px;min-width:0">
       <div class="inline" style="gap:10px;align-items:baseline;flex-wrap:wrap"><h2 style="margin:0;font-size:22px">Qualify in Chrome</h2><a class="btn sm" href="#vetting">Qualify</a></div>
       <p id="qcStatus" role="status" style="margin:0">${esc(pages)} · ${esc(waitLine)}</p>
       ${msg ? `<p id="qcResult" role="status" style="margin:0"><b>${esc(msg)}</b></p>` : ""}
@@ -3907,7 +3907,7 @@ body.side-mini .side .navb a{padding-left:0}
       ${h ? `<section class="panel" id="qcCurrent" aria-label="Current author">
           <h3 style="margin:0 0 6px">Author: <span id="qcAuthor">${esc(h.author)}</span></h3>
           <p style="margin:0 0 10px">All Books page: <a id="qcLink" href="${esc(h.url)}">${esc(h.url)}</a></p>
-          <form id="qcForm" style="display:grid;gap:10px">
+          <form id="qcForm" style="display:grid;gap:10px;min-width:0">
             <input type="hidden" name="request" value="${esc(h.request)}">
             <div class="field"><label for="qcPage">What the page showed</label><select id="qcPage" name="page"><option>All Books page</option><option>Page not found</option><option>Another author</option></select></div>
             <div class="field"><label for="qcAuthorSeen">Author name on the page</label><input id="qcAuthorSeen" name="author_on_page" autocomplete="off"></div>
@@ -3940,7 +3940,7 @@ body.side-mini .side .navb a{padding-left:0}
       qcDraw(data, data.refused && data.refused !== "wait" ? data.refused : ""); });
     const ta = document.getElementById("qcBooks"), pv = document.getElementById("qcPreview");
     const preview = () => { const bks = qcParse(ta.value);
-      pv.innerHTML = bks.length ? `<table class="tbl" id="qcPreviewTable" style="width:100%"><caption style="text-align:left">${bks.length} book${bks.length === 1 ? "" : "s"}</caption><thead><tr>${QC_COLS.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${bks.map(b => `<tr><td>${esc(b.title)}</td><td>${esc(b.series_label || "")}</td><td>${b.kindle_rank ? "#" + b.kindle_rank.toLocaleString() : ""}</td><td>${esc(b.top_category || "")}</td><td>${b.top_category_rank ? "#" + b.top_category_rank.toLocaleString() : ""}</td><td>${b.free_or_paid}</td><td>${b.confidence}</td></tr>`).join("")}</tbody></table>` : ""; };
+      pv.innerHTML = bks.length ? `<div style="overflow-x:auto"><table class="tbl" id="qcPreviewTable" style="width:100%"><caption style="text-align:left">${bks.length} book${bks.length === 1 ? "" : "s"}</caption><thead><tr>${QC_COLS.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${bks.map(b => `<tr><td>${esc(b.title)}</td><td>${esc(b.series_label || "")}</td><td>${b.kindle_rank ? "#" + b.kindle_rank.toLocaleString() : ""}</td><td>${esc(b.top_category || "")}</td><td>${b.top_category_rank ? "#" + b.top_category_rank.toLocaleString() : ""}</td><td>${b.free_or_paid}</td><td>${b.confidence}</td></tr>`).join("")}</tbody></table></div>` : ""; };
     ta?.addEventListener("input", preview);
     document.getElementById("qcForm")?.addEventListener("submit", async e => {
       e.preventDefault(); const f = e.target, btn = document.getElementById("qcSave"); btn.disabled = true;
