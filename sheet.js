@@ -638,11 +638,23 @@
       const c = t.closest(".sh-c[data-r]"); if (!c) return;
       e.preventDefault(); $sc.focus({ preventScroll:true });
       const r = +c.dataset.r, ci = +c.dataset.c;
+      // v7.15: a double-click on a cell is caught here, not by "dblclick": the first click's repaint replaces the cell, and
+      // the browser then never fires dblclick (Kyle, Fri 4 Dec: double-clicking a name after searching opened nothing).
+      const now = Date.now();
+      if (!e.shiftKey && lastDown && lastDown.r === r && lastDown.c === ci && now - lastDown.t < 500) { lastDown = null; cellDbl = now; cellDouble(r, ci); return; }
+      lastDown = { r, c: ci, t: now };
       select(r, ci, e.shiftKey); drag = "sel";
     }, sig);
+    let lastDown = null, cellDbl = 0;
+    function cellDouble(r, ci){
+      if (cfg.dock && vc[ci]?.key === (cfg.openKey || vc[0]?.key)) { window.getSelection?.()?.removeAllRanges(); select(r, ci); openDrawer(vis[r]); return; }
+      if (cfg.onOpen && (cfg.openCols || []).includes(vc[ci]?.key)) { window.getSelection?.()?.removeAllRanges(); cfg.onOpen(vis[r]); return; }
+      select(r, ci); startEdit();
+    }
     // Double-click (v6.17): with a docked pane, the row number or the name cell opens the row in the pane; every other cell
     // edits as before (the name still edits with Enter, F2 or typing, or in the pane).
     $sc.addEventListener("dblclick", e => { const z = e.target.closest(".sh-rz"); if (z) { fitWidth(+z.dataset.rz); return; }
+      if (Date.now() - cellDbl < 800 && e.target.closest(".sh-c[data-r]")) return;   // v7.15: mousedown already handled it
       if (cfg.dock && !e.target.closest("a,button,input")) { const g = e.target.closest(".sh-row .sh-g"), oc = e.target.closest(".sh-c[data-r]");
         if (g || (oc && vc[+oc.dataset.c]?.key === (cfg.openKey || vc[0]?.key))) { const r = g ? +g.closest(".sh-row").dataset.ri : +oc.dataset.r;
           window.getSelection?.()?.removeAllRanges(); select(r, oc ? +oc.dataset.c : 0); openDrawer(vis[r]); return; } }
