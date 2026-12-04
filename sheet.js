@@ -581,7 +581,8 @@
         if (x - fzW < $sc.scrollLeft) $sc.scrollLeft = x - fzW; else if (x + w > $sc.scrollLeft + $sc.clientWidth) $sc.scrollLeft = x + w - $sc.clientWidth; }
     }
     function select(r, c, extend){ if (!vis.length || !vc.length) return; r = Math.max(0, Math.min(vis.length-1, r)); c = Math.max(0, Math.min(vc.length-1, c));
-      if (extend && sel) sel.f = { r, c }; else sel = { a:{ r, c }, f:{ r, c } }; found = null; remember(); scrollTo(extend ? r : r, c); paint(); }
+      if (extend && sel) sel.f = { r, c }; else sel = { a:{ r, c }, f:{ r, c } }; found = null; remember(); scrollTo(extend ? r : r, c); paint();
+      if (!extend) cfg.onCursor?.(vis[r]); }   // v7.18: the page can time how long a row was under the cursor
     function moveBy(dr, dc, extend){ if (!sel) return select(0, 0); const p = extend ? sel.f : sel.a; select(p.r + dr, p.c + dc, extend); }
 
     function rangeText(bx){ const lines = []; for (let r = bx.r0; r <= bx.r1; r++) { const a = []; for (let c = bx.c0; c <= bx.c1; c++) a.push(tsvCell(text(vc[c], vis[r]))); lines.push(a.join("\t")); } return lines.join("\n"); }
@@ -737,6 +738,9 @@
       if (k === "Delete" || k === "Backspace") { e.preventDefault(); clearRange(); return; }
       if (k === " ") { e.preventDefault(); const col = vc[sel.a.c]; if (col.type === "check") startEdit(); else openDrawer(vis[sel.a.r]); return; }
       if (k === "?" ) { e.preventDefault(); helpPop(anchor("help")); return; }
+      // cfg.onKey (v7.18, Qualify's A / D / 1 / 2 / 3): a page's own one-key actions on the row under the cursor; it returns true
+      // when it used the key, and only then does the key not start typing in the cell.
+      if (cfg.onKey && k.length === 1 && !m && !e.altKey && vis[sel.a.r] && cfg.onKey(k, vis[sel.a.r], vc[sel.a.c]) === true) { e.preventDefault(); return; }
       if (k.length === 1 && !m && !e.altKey) { e.preventDefault(); startEdit(k); }
     }, sig);
     const ours = () => root.isConnected && (document.activeElement === $sc) && !editing;
@@ -1049,6 +1053,9 @@
       refresh: () => full(), fit, viewLabel, focus: () => $sc.focus(), status(m){ statusMsg = m; statusErr = false; statusBar(); },
       clearChanges(){ chg = {}; paint(); }, edit: (list, o) => commit(list, o), changes: () => ({ ...chg }), openRow: row => openDrawer(row), redrawDrawer: () => openDrawer.redraw?.(),
       currentView: () => views.find(v => v.id === viewId) || null,
+      // v7.18: where the cursor is, and put it on a row (Qualify moves to the next author after A or D)
+      cursor: () => sel && vis[sel.a.r] ? { row: vis[sel.a.r], r: sel.a.r, c: sel.a.c } : null,
+      selectAt(r, c){ if (!vis.length) return; select(r, c ?? (sel ? sel.a.c : 0)); $sc.focus({ preventScroll:true }); },
     };
   }
   // The keyboard and mouse shortcuts: the ? key opens them on a sheet, and the Help page lists them (v7.9: the ? button left the
