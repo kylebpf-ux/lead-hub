@@ -15,7 +15,7 @@
 .sh-bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:7px 10px;background:var(--accent-soft);border-bottom:1px solid var(--line);font-size:14.5px}
 .sh-bulk b{color:var(--accent)}
 
-.sh-scroll{position:relative;overflow:auto;outline:none;min-height:160px;overscroll-behavior:contain}
+.sh-scroll{position:relative;overflow:auto;outline:none;min-height:160px;overscroll-behavior:contain auto}
 .sh-scroll:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
 .sh-head{position:sticky;top:0;z-index:6;height:36px}
 .sh-hrow{display:flex;height:36px;background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
