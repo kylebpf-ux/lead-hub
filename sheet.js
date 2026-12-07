@@ -334,9 +334,11 @@
         const rows = selectedRows(), offOf = b => b.off ? b.off(rows) || "" : "";
         const L = bulkList();
         $bulk.innerHTML = `<b>${n.toLocaleString()} row${n>1?"s":""} selected</b>
-          ${L.map((b,i) => { const why = offOf(b); return `<button class="btn sm ${i===0?"primary":""}" data-bh="${i}" ${why ? `aria-disabled="true" title="${esc(why)}"` : b.tip ? `title="${esc(b.tip)}"` : ""}>${esc(b.label)}</button>`; }).join("")}
+          ${L.map((b,i) => { if (b.toggle) return `<label class="sh-tog"><input type="checkbox" data-bt="${i}" ${b.toggle.get() ? "checked" : ""}> ${esc(b.toggle.label(rows))}</label>`;   // v7.37: a choice that goes with the button before it
+            const why = offOf(b); return `<button class="btn sm ${i===0?"primary":""}" data-bh="${i}" ${why ? `aria-disabled="true" title="${esc(why)}"` : b.tip ? `title="${esc(b.tip)}"` : ""}>${esc(b.label)}</button>`; }).join("")}
           <button class="btn sm" data-b="clear">Clear selection</button>`;
         $bulk.querySelector('[data-b="clear"]')?.addEventListener("click", () => { rowSel.clear(); paint(); });
+        $bulk.querySelectorAll("[data-bt]").forEach(x => x.onchange = () => L[+x.dataset.bt].toggle.set(x.checked));
         $bulk.querySelectorAll("[data-bh]").forEach(x => x.onclick = () => { const b = L[+x.dataset.bh], why = offOf(b);
           if (why) { say(why); return; } b.run(selectedRows()); });
         return;

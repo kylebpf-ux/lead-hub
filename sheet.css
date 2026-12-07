@@ -196,3 +196,4 @@ kbd{font:500 12px/1 var(--mono);padding:3px 5px;border:1px solid var(--line);bor
 
 /* v7.9: a bulk action that doesn't apply to the ticked rows looks unavailable (hover says why) */
 .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed;filter:grayscale(1)}
+.sh-tog{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-soft);font-size:14px;cursor:pointer;white-space:nowrap}.sh-tog input{width:15px;height:15px;accent-color:var(--accent)}
