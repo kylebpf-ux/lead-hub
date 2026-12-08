@@ -6,7 +6,9 @@
    cfg = {
      id,                      // name for saved views and remembered layout
      columns: [{ key, label, type, options, width, editable, get, text, html, cls, pill, wrap, long, validate, hint }],
-        type: text | long | number | money | date | datetime | select | multi | check | url | email
+        type: text | long | number | money | date | datetime | select | multi | tags | check | url | email
+        tags (v7.62): a list of values from `options` (e.g. products bought): shown as chips, filtered with is any of / is none of,
+              with a search box when there are many options. Read-only.
         options: [value] or [{value,label}] or () => [...]   (select)
         editable: bool or (row) => bool
         get(row) -> raw value; text(row) -> text used for search/filter/copy; html(row) -> cell HTML
@@ -47,7 +49,7 @@
   const HEAD = 36, SUM = 30;
   const NUMERIC = t => t === "number" || t === "money" || t === "percent";
   const DATEY = t => t === "date" || t === "datetime";
-  const W = { text:180, long:260, number:110, money:120, date:130, datetime:170, select:160, multi:210, check:84, url:230, email:230 };
+  const W = { text:180, long:260, number:110, money:120, date:130, datetime:170, select:160, multi:210, tags:240, check:84, url:230, email:230 };
   const OPS = {
     text: [["contains","contains"],["not_contains","doesn't contain"],["is","is"],["is_not","is not"],["starts","starts with"],["empty","is empty"],["not_empty","is not empty"]],
     select: [["any","is any of"],["none","is none of"],["empty","is empty"],["not_empty","is not empty"]],
@@ -55,7 +57,7 @@
     date: [["on","is on"],["before","is before"],["after","is after"],["last","is within the last … days"],["next","is within the next … days"],["empty","is empty"],["not_empty","is not empty"]],
     check: [["yes","is checked"],["no","is not checked"]],
   };
-  const opKind = t => t === "select" ? "select" : NUMERIC(t) ? "number" : DATEY(t) ? "date" : t === "check" ? "check" : "text";
+  const opKind = t => t === "select" || t === "tags" ? "select" : NUMERIC(t) ? "number" : DATEY(t) ? "date" : t === "check" ? "check" : "text";
   const noValue = op => ["empty","not_empty","yes","no"].includes(op);
   const SUMS = { none:"None", filled:"Filled", empty:"Empty", unique:"Unique", pct:"Percent filled", sum:"Sum", avg:"Average", min:"Smallest", max:"Largest", checked:"Checked", earliest:"Earliest", latest:"Latest" };
   const sumsFor = t => ["none","filled","empty","unique","pct", ...(NUMERIC(t) ? ["sum","avg","min","max"] : []), ...(t === "check" ? ["checked"] : []), ...(DATEY(t) ? ["earliest","latest"] : [])];
@@ -401,7 +403,7 @@
         case "url": { const s = String(v); return /^https?:\/\//i.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener" title="${esc(s)}">${hl(s.replace(/^https?:\/\/(www\.)?/i, ""))}</a>` : hl(s); }
         case "email": return hl(String(v));
         case "select": { const l = text(c, row); return c.pill ? `<span class="pill ${esc(c.pill(v))}">${hl(l)}</span>` : hl(l); }
-        case "multi": return (Array.isArray(v) ? v : [v]).map(x => `<span class="sh-chip">${hl(x)}</span>`).join("");
+        case "multi": case "tags": return (Array.isArray(v) ? v : [v]).map(x => `<span class="sh-chip">${hl(x)}</span>`).join("");
         case "date": return esc(fmtDate(v));
         case "datetime": return esc(fmtTime(v));
         case "money": return isNaN(+v) ? hl(v) : "$" + (+v).toLocaleString();
@@ -493,7 +495,7 @@
         case "check": return { v: /^(y|yes|true|1|x|✓|✔|on|checked)$/i.test(t) };
         case "select": { if (!t) return { v:null }; const o = opts(c).find(o => String(o.l).toLowerCase() === t.toLowerCase() || String(o.v).toLowerCase() === t.toLowerCase());
           return o ? { v:o.v } : c.allowNew ? { v:t } : { err:`"${t}" isn't one of the choices for ${c.label}` }; }
-        case "multi": return { v: t ? t.split(/[,\n;]+/).map(x => x.trim()).filter(Boolean) : [] };
+        case "multi": case "tags": return { v: t ? t.split(/[,\n;]+/).map(x => x.trim()).filter(Boolean) : [] };
         case "date": { if (!t) return { v:null }; let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return { v:`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}` };
           m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/); if (m) { const y = m[3].length === 2 ? "20" + m[3] : m[3]; return { v:`${y}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}` }; }
           const d = new Date(t); return isNaN(d) ? { err:`"${t}" isn't a date` } : { v: isoDay(d) }; }
@@ -543,7 +545,7 @@
       if (col.type === "check") { commit([{ row, key: col.key, value: !val(col, row) }], { raw:true }); return; }
       scrollTo(r, c);
       if (col.type === "select") return pickEditor(r, c, seed);
-      const long = col.type === "long" || col.long || col.type === "multi" || st.rowH !== "short";
+      const long = col.type === "long" || col.long || col.type === "multi" || col.type === "tags" || st.rowH !== "short";
       const el = document.createElement(long ? "textarea" : "input"); el.className = "sh-ed";
       if (!long) el.type = col.type === "date" ? "date" : NUMERIC(col.type) ? "text" : "text";
       const cur = col.type === "multi" ? (val(col, row) || []).join(", ") : col.type === "date" ? (val(col, row) || "") : text(col, row);
@@ -783,7 +785,7 @@
             const ops = OPS[kind].map(([v, l]) => `<option value="${v}" ${v===f.op?"selected":""}>${esc(l)}</option>`).join("");
             let input = "";
             if (!noValue(f.op)) {
-              if (kind === "select") { const chosen = f.value || []; input = `<div class="opts">${[{ v:"", l:"(empty)" }, ...opts(c)].map(o => `<label class="chk"><input type="checkbox" data-ov="${esc(o.v ?? "")}" ${chosen.includes(o.v ?? "")?"checked":""}> ${esc(o.l)}</label>`).join("")}</div>`; }
+              if (kind === "select") { const chosen = f.value || [], many = opts(c).length > 15; input = `${many ? `<input type="search" data-os placeholder="Search ${esc(c.label)}" style="width:100%;margin-bottom:4px">` : ""}<div class="opts" ${many ? 'style="max-height:220px;overflow:auto"' : ""}>${[{ v:"", l:"(empty)" }, ...opts(c)].map(o => `<label class="chk"><input type="checkbox" data-ov="${esc(o.v ?? "")}" ${chosen.includes(o.v ?? "")?"checked":""}> ${esc(o.l)}</label>`).join("")}</div>`; }
               else if (kind === "date" && (f.op === "last" || f.op === "next")) input = `<input type="number" min="0" data-v value="${esc(f.value ?? 7)}" style="width:80px"> days`;
               else input = `<input ${kind==="date"?'type="date"':kind==="number"?'type="number"':'type="text"'} data-v value="${esc(f.value ?? "")}" placeholder="Value">`;
             }
@@ -795,6 +797,7 @@
             el.querySelector("[data-k]").onchange = e => { f.key = e.target.value; const c = byKey[f.key]; f.op = OPS[opKind(c.type)][0][0]; f.value = opKind(c.type) === "select" ? [] : ""; draw(); onChange(); };
             el.querySelector("[data-op]").onchange = e => { f.op = e.target.value; if ((f.op === "last" || f.op === "next") && !f.value) f.value = 7; draw(); onChange(); };
             el.querySelector("[data-v]")?.addEventListener("input", e => { f.value = e.target.value; onChange(); });
+            el.querySelector("[data-os]")?.addEventListener("input", e => { const q = e.target.value.trim().toLowerCase(); el.querySelectorAll(".opts label").forEach(l => { l.style.display = !q || l.textContent.toLowerCase().includes(q) || l.querySelector("input").checked ? "" : "none"; }); });
             el.querySelectorAll("[data-ov]").forEach(b => b.onchange = () => { f.value = [...el.querySelectorAll("[data-ov]:checked")].map(x => { const v = x.dataset.ov; const o = opts(byKey[f.key]).find(o => String(o.v ?? "") === v); return o ? o.v : v; }); onChange(); });
             el.querySelector("[data-conj]")?.addEventListener("change", e => { st.conj = e.target.value; draw(); onChange(); });
             el.querySelectorAll("[data-sw]").forEach(b => b.onclick = () => { f.color = b.dataset.sw; draw(); onChange(); });
