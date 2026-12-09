@@ -1073,18 +1073,26 @@
     function apply(s){ s = clone(s || {}); if (Array.isArray(s.show)) { const keys = cfg.columns.map(c => c.key), sh = s.show.filter(k => keys.includes(k));
         s.order = [...sh, ...keys.filter(k => !sh.includes(k))]; s.hidden = keys.filter(k => !sh.includes(k)); delete s.show; }
       st = { ...baseState(), ...s, q: st.q }; newCols(s); setColumns(cfg.columns); full(); }
-    async function loadViews(){ if (!cfg.views) return; try { views = await cfg.views.list(); } catch { views = []; } toolbar(); statusBar(); }
+    // v7.72: a pinned view opens straight in it (cfg.startView, from #screen?view=<id>)
+    let startDone = false;
+    async function loadViews(){ if (!cfg.views) return; try { views = await cfg.views.list(); } catch { views = []; }
+      if (cfg.startView && !startDone) { startDone = true; if (views.some(v => v.id === cfg.startView)) { if (viewId !== cfg.startView) useView(cfg.startView); } }
+      toolbar(); statusBar(); }
     function viewsPop(b){
       const cur = views.find(v => v.id === viewId), mine = v => v.mine;
       pop(b, `<h4>Saved views</h4>
         <button class="mi" data-v="">${viewId?"":"✓ "}${esc(cfg.allLabel || "Default")}</button>
         ${views.map(v => `<button class="mi" data-v="${esc(v.id)}">${v.id===viewId?"✓ ":""}${esc(v.name)}${v.shared?` <span class="hint">shared${v.mine?"":" by " + esc(v.ownerName || "a teammate")}</span>`:""}</button>`).join("")}<hr>
+        ${cfg.views.pin ? (cur ? `<button class="mi" data-a="pin">${cfg.views.isPinned(cur.id) ? "Unpin from the sidebar" : "Pin to the sidebar"}</button><hr>` : "") : ""}
         ${cur && mine(cur) ? `<button class="mi" data-a="update">Save changes to "${esc(cur.name)}"</button><button class="mi" data-a="share">${cur.shared?"Stop sharing it with the team":"Share it with the team"}</button><button class="mi danger" data-a="del">Delete "${esc(cur.name)}"…</button><hr>` : ""}
-        <div class="pane"><input type="text" data-n placeholder="Name for a new view, e.g. My leads to vet"><label class="chk"><input type="checkbox" data-sh> Share it with the team</label><button class="btn sm primary" data-a="new">Save this layout as a new view</button>
+        <div class="pane"><input type="text" data-n placeholder="Name for a new view, e.g. My leads to vet"><label class="chk"><input type="checkbox" data-sh> Share it with the team</label>${cfg.views.pin ? `<label class="chk"><input type="checkbox" data-pn> Pin it to the sidebar</label>` : ""}<button class="btn sm primary" data-a="new">Save this layout as a new view</button>
         </div>`, p => {
         p.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { closePop(); useView(x.dataset.v); const v = views.find(v => v.id === viewId); say(v ? `Showing the "${v.name}" view.` : "Showing the default view."); });
         p.querySelector('[data-a="new"]').onclick = async () => { const name = p.querySelector("[data-n]").value.trim(); if (!name) return p.querySelector("[data-n]").focus();
-          try { const v = await cfg.views.save({ name, shared: p.querySelector("[data-sh]").checked, state: snap() }); closePop(); viewId = v.id; await loadViews(); save(); say(`Saved the "${name}" view.`); } catch (e) { say("Couldn't save the view: " + e.message); } };
+          try { const pn = !!p.querySelector("[data-pn]")?.checked; const v = await cfg.views.save({ name, shared: p.querySelector("[data-sh]").checked, state: snap() }); closePop(); viewId = v.id; await loadViews(); save();
+            if (pn) await cfg.views.pin(v.id, true); say(`Saved the "${name}" view${pn ? " and pinned it" : ""}.`); } catch (e) { say("Couldn't save the view: " + e.message); } };
+        p.querySelector('[data-a="pin"]')?.addEventListener("click", async () => { const on = !cfg.views.isPinned(cur.id);
+          try { await cfg.views.pin(cur.id, on); closePop(); say(on ? `Pinned "${cur.name}" to the sidebar.` : `Unpinned "${cur.name}".`); } catch (e) { say("Couldn't change the pin: " + e.message); } });
         p.querySelector('[data-a="update"]')?.addEventListener("click", async () => { try { await cfg.views.save({ ...cur, state: snap() }); closePop(); await loadViews(); say(`Saved "${cur.name}".`); } catch (e) { say("Couldn't save: " + e.message); } });
         p.querySelector('[data-a="share"]')?.addEventListener("click", async () => { try { await cfg.views.save({ ...cur, shared: !cur.shared }); closePop(); await loadViews(); say(cur.shared ? "Only you can see it now." : "The team can see it now."); } catch (e) { say("Couldn't change it: " + e.message); } });
         p.querySelector('[data-a="del"]')?.addEventListener("click", e => { const box = e.target; box.outerHTML = `<div class="pane"><p>Delete the "${esc(cur.name)}" view? This can't be undone. No data is touched.</p><div class="row"><button class="btn sm" data-yes style="color:var(--bad)">Delete the view</button><button class="btn sm" data-no>Keep it</button></div></div>`;
