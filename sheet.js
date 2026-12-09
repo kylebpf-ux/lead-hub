@@ -40,7 +40,12 @@
      viewTabs: true,          // v6.21: saved views as a row of tabs above the grid, with "+ view"; bulk may be (view) => [...]
    }
    Column option bare: true = a filter on it is named by its values alone ("To vet", not "Status: To vet").
-   api: setRows, setColumns, getState, setState, addFilter, selectedRows, visibleRows, refresh, focus, status, el, destroy */
+   api: setRows, setColumns, getState, setState, addFilter, selectedRows, visibleRows, refresh, focus, status, el, destroy
+   Server mode (v7.67, Kyle Wed 9 Dec 2026: "go ahead and build the filtering done on the server"):
+     server: { page: async ({ q, filters, conj, sort, offset, limit, count }) => ({ rows, total }) }
+     The database searches, filters, sorts and pages (sheet_rows, migration 0238); the sheet holds only the rows loaded so far,
+     loads the next 100 as you scroll, and gets every matching row for Download and "Select all N matching". Group, Board and
+     Find & replace are off in server mode (they need every row in the browser). api.reload() asks again. */
 (() => {
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -136,6 +141,8 @@
     let selKeys = null;        // the same by keys, kept across re-sorts
     let fill = null, drag = null, found = null, busy = 0, statusMsg = "", statusErr = false, raf = 0, board = null;
     const rk = r => cfg.rowKey ? cfg.rowKey(r) : (r.id ?? data.indexOf(r));
+    const srvOn = !!cfg.server, PAGE = cfg.server?.size || 100;
+    let srv = { sig: null, total: null, loading: false, done: false, seq: 0, t: 0, allSig: null, measured: false, first: true };
     const RH = () => HEIGHTS[st.rowH] || 34;
 
     function baseState(){ const d = cfg.defaults || {}; return { order:[], hidden:[...(d.hidden||[])], widths:{}, frozen: d.frozen ?? 1, sort: clone(d.sort||[]), filters: clone(d.filters||[]), conj:"and", group: d.group || "", collapsed:[], rowH: d.rowH || "short", wrap:[...(d.wrap||[])], colors: clone(d.colors||[]), sums: { ...(d.sums||{}) }, mode:"grid", boardKey: d.boardKey || "", q:"" }; }
@@ -197,14 +204,17 @@
       ws = vc.map(c => st.widths[c.key] || autoW[c.key] || c.width); xs = []; let x = G; ws.forEach(w => { xs.push(x); x += w; }); totalW = x;
       const q = st.q.trim().toLowerCase();
       const fl = st.filters.filter(ready);
-      let rows = data.filter(row => (!q || vc.some(c => text(c, row).toLowerCase().includes(q))) &&
+      const grp = !srvOn && st.group && byKey[st.group];
+      let rows;
+      if (srvOn) { rows = data; const sg = JSON.stringify(srvSpec()); if (sg !== srv.sig) { srv.sig = sg; srvFetch(true); } }
+      else rows = data.filter(row => (!q || vc.some(c => text(c, row).toLowerCase().includes(q))) &&
         (!fl.length || (st.conj === "or" ? fl.some(f => test(f, row)) : fl.every(f => test(f, row)))));
-      const sorts = [...(st.group && byKey[st.group] ? [{ key: st.group, dir: "asc" }] : []), ...st.sort.filter(s => byKey[s.key])];
+      const sorts = srvOn ? [] : [...(grp ? [{ key: st.group, dir: "asc" }] : []), ...st.sort.filter(s => byKey[s.key])];
       if (sorts.length) rows = rows.map((r, i) => [r, i]).sort((A, B) => { for (const s of sorts) { const c = byKey[s.key], a = sortVal(c, A[0]), b = sortVal(c, B[0]);
           if (a === null && b === null) continue; if (a === null) return 1; if (b === null) return -1;
           const d = typeof a === "number" && typeof b === "number" ? a - b : coll.compare(String(a), String(b)); if (d) return s.dir === "desc" ? -d : d; } return A[1] - B[1]; }).map(p => p[0]);
       vis = []; items = []; itemOf = [];
-      if (st.group && byKey[st.group]) {
+      if (grp) {
         const c = byKey[st.group]; let cur = null, gi = null;
         rows.forEach(row => { const g = text(c, row) || "(empty)";
           if (g !== cur) { cur = g; gi = { type:"g", label:g, n:0, col:c }; items.push(gi); }
@@ -217,6 +227,43 @@
         sel = a.r >= 0 && a.c >= 0 ? { a, f: f.r >= 0 && f.c >= 0 ? f : { ...a } } : null; }
       clampSel();
     }
+    // ---------- Server mode ----------
+    // What the database is asked for: the same filter and sort shapes as here (only columns this sheet has; a choice list sorts
+    // in its own order, as in the browser).
+    function srvSpec(){
+      return { q: st.q.trim(), conj: st.conj === "or" ? "or" : "and",
+        filters: st.filters.filter(ready).map(f => ({ key: f.key, op: f.op, value: f.value })),
+        sort: st.sort.filter(x => byKey[x.key]).map(x => { const c = byKey[x.key];
+          return c.type === "select" && !c.text ? { key: x.key, dir: x.dir, order: opts(c).map(o => String(o.v)) } : { key: x.key, dir: x.dir }; }) };
+    }
+    function srvFetch(reset){
+      clearTimeout(srv.t);
+      const go = async () => {
+        const my = ++srv.seq, spec = JSON.parse(srv.sig); srv.loading = true; statusBar();
+        try {
+          const r = await cfg.server.page({ ...spec, offset: reset ? 0 : data.length, limit: PAGE, count: reset });
+          if (my !== srv.seq) return;
+          const got = r.rows || [];
+          if (reset) { data = got; srv.total = r.total ?? got.length; srv.allSig = null; rowSel.clear(); $sc.scrollTop = 0;
+            if (!srv.measured && got.length) { srv.measured = true; measureAuto(); } }
+          else data = data.concat(got);
+          srv.done = got.length < PAGE || data.length >= (srv.total ?? 0);
+        } catch (e) { if (my === srv.seq) { srv.done = true; say("Couldn't load the rows: " + (e.message || e)); } }
+        finally { if (my === srv.seq) { srv.loading = false; compute(); if (st.mode === "board") drawBoard(); else paint(); statusBar(); } }
+      };
+      if (reset) { srv.t = setTimeout(go, srv.first ? 0 : 250); srv.first = false; } else go();
+    }
+    function srvMore(){ if (srvOn && !srv.loading && !srv.done && $sc.scrollTop + $sc.clientHeight > HEAD + bodyH - 500) srvFetch(false); }
+    // Every row that matches (for Download and "Select all N matching"), 1,000 at a time
+    async function srvAll(){
+      const spec = JSON.parse(srv.sig), out = [];
+      if ((srv.total || 0) > 1000) say(`Getting ${srv.total.toLocaleString()} rows…`);
+      for (;;) { const r = await cfg.server.page({ ...spec, offset: out.length, limit: 1000, count: false, all: true }); const rs = r.rows || [];
+        out.push(...rs); if (rs.length < 1000 || out.length >= 250000) break; }
+      return out;
+    }
+    const allOn = () => srvOn && srv.allSig !== null && srv.allSig === srv.sig && data.length > 0 && data.every(r => rowSel.has(rk(r)));
+    const bulkRows = async () => allOn() ? await srvAll() : selectedRows();
     function clampSel(){ if (!sel) return; if (!vis.length || !vc.length) { sel = null; return; }
       const cl = p => ({ r: Math.max(0, Math.min(vis.length-1, p.r)), c: Math.max(0, Math.min(vc.length-1, p.c)) }); sel = { a: cl(sel.a), f: cl(sel.f) }; }
     function remember(){ if (sel && vis[sel.a.r] && vc[sel.a.c] && vis[sel.f.r] && vc[sel.f.c]) selKeys = { a:{ r: rk(vis[sel.a.r]), c: vc[sel.a.c].key }, f:{ r: rk(vis[sel.f.r]), c: vc[sel.f.c].key } }; else selKeys = null; }
@@ -318,10 +365,10 @@
     const anchor = t => $bar.querySelector(`[data-t="${t}"]`) || $bar.querySelector('[data-t="more"]') || $bar;
     function morePop(b){
       const k = st.colors.length;
-      const items = [["group", `▤ Group${st.group && byKey[st.group] ? `: ${esc(byKey[st.group].label)}` : ""}`], ["colors", `◐ Colors${k ? ` (${k})` : ""}`],
+      const items = [!srvOn && ["group", `▤ Group${st.group && byKey[st.group] ? `: ${esc(byKey[st.group].label)}` : ""}`], ["colors", `◐ Colors${k ? ` (${k})` : ""}`],
         ["height", `↕ Row height: ${({ short:"short", medium:"medium", tall:"tall", xtall:"extra tall" })[st.rowH]}`],
-        boardCols().length && ["mode", st.mode === "board" ? "▦ Back to the sheet" : "▥ Board (cards in lanes)"],
-        ["find", `⌕ Find &amp; replace <kbd>${MOD}+Shift+F</kbd>`], ["export", "⤓ Download"],
+        boardCols().length && !srvOn && ["mode", st.mode === "board" ? "▦ Back to the sheet" : "▥ Board (cards in lanes)"],
+        !srvOn && ["find", `⌕ Find &amp; replace <kbd>${MOD}+Shift+F</kbd>`], ["export", "⤓ Download"],
         ["undo", `↶ Undo <kbd>${MOD}+Z</kbd>`, !undo.length], ["redo", `↷ Redo <kbd>${MOD}+Shift+Z</kbd>`, !redo.length]].filter(Boolean);
       pop(b, items.map(([t, l, off]) => `<button class="mi" data-mt="${t}" ${off ? "disabled" : ""}>${l}</button>`).join(""), p => {
         p.querySelectorAll("[data-mt]").forEach(x => x.onclick = () => { const t = x.dataset.mt; closePop(); ACT[t](b); }); });
@@ -349,27 +396,30 @@
         return;
       }
       $bulk.hidden = !n; if (!n) return;
-      $bulk.innerHTML = `<b>${n.toLocaleString()} row${n>1?"s":""} selected</b>
+      const every = srvOn && n === data.length && (srv.total || 0) > data.length, all = allOn();
+      $bulk.innerHTML = `<b>${all ? `All ${srv.total.toLocaleString()} selected` : `${n.toLocaleString()} row${n>1?"s":""} selected`}</b>
+        ${every && !all ? `<button class="btn sm" data-b="allm">Select all ${srv.total.toLocaleString()} that match</button>` : ""}
         ${bulkList().map((b,i) => `<button class="btn sm ${i===0?"primary":""}" data-bh="${i}">${esc(b.label)}</button>`).join("")}
         ${cols.some(c => c.editable && c.bulkSet !== false) ? `<button class="btn sm" data-b="set">Change a field for all ${n}</button>` : ""}
         <button class="btn sm" data-b="copy">Copy rows</button><button class="btn sm" data-b="export">Download these rows</button>
         <button class="btn sm" data-b="clear">Clear selection</button>`;
       $bulk.querySelector('[data-b="set"]')?.addEventListener("click", e => setFieldPop(e.target));
-      $bulk.querySelector('[data-b="copy"]').onclick = () => { const rows = selectedRows(); copyText(rowsToTSV(rows, vc)); say(`Copied ${rows.length} rows. Paste them into Google Sheets or Excel.`); };
+      $bulk.querySelector('[data-b="allm"]')?.addEventListener("click", () => { srv.allSig = srv.sig; paint(); });
+      $bulk.querySelector('[data-b="copy"]').onclick = async () => { const rows = await bulkRows(); copyText(rowsToTSV(rows, vc)); say(`Copied ${rows.length} rows. Paste them into Google Sheets or Excel.`); };
       $bulk.querySelector('[data-b="export"]').onclick = e => exportPop(e.target, true);
       $bulk.querySelector('[data-b="clear"]').onclick = () => { rowSel.clear(); paint(); };
-      $bulk.querySelectorAll("[data-bh]").forEach(b => b.onclick = () => { const x = bulkList()[+b.dataset.bh]; x.ask ? askPop(b, x) : x.run(selectedRows()); });
+      $bulk.querySelectorAll("[data-bh]").forEach(b => b.onclick = async () => { const x = bulkList()[+b.dataset.bh]; if (x.ask) return askPop(b, x); x.run(await bulkRows()); });
     }
     // v7.65: a bulk action that needs one value first (Set owner, Add tag, Remove tag)
     function askPop(btn, b){
-      const rows = selectedRows(), a = b.ask, o = (typeof a.options === "function" ? a.options(rows) : a.options || []).map(x => x && typeof x === "object" ? { v:x.value, l:String(x.label ?? x.value) } : { v:x, l:String(x) });
+      const rows = selectedRows(), nAll = allOn() ? srv.total : rows.length, a = b.ask, o = (typeof a.options === "function" ? a.options(rows) : a.options || []).map(x => x && typeof x === "object" ? { v:x.value, l:String(x.label ?? x.value) } : { v:x, l:String(x) });
       const dl = "sh-ask-" + Math.random().toString(36).slice(2);
       pop(btn, `<h4>${esc(a.title || b.label)}</h4><div class="pane">${a.type === "select"
           ? `<select data-in>${a.empty ? `<option value="">${esc(a.empty)}</option>` : ""}${o.map(x => `<option value="${esc(x.v)}">${esc(x.l)}</option>`).join("")}</select>`
           : `<input type="text" data-in list="${dl}" placeholder="${esc(a.placeholder || "")}" maxlength="60"><datalist id="${dl}">${o.map(x => `<option value="${esc(x.v)}">`).join("")}</datalist>`}
-        <div class="row"><button class="btn sm primary" data-go>${esc((a.go || b.label) + " · " + rows.length.toLocaleString())}</button></div></div>`, p => {
+        <div class="row"><button class="btn sm primary" data-go>${esc((a.go || b.label) + " · " + nAll.toLocaleString())}</button></div></div>`, p => {
         const inp = p.querySelector("[data-in]"), go = async () => { const v = inp.value.trim(); if (a.type !== "select" && !v) return inp.focus();
-          closePop(); await b.run(rows, a.type === "select" ? (o.find(x => String(x.v) === inp.value)?.v ?? null) : v); };
+          const val = a.type === "select" ? (o.find(x => String(x.v) === inp.value)?.v ?? null) : v; closePop(); await b.run(await bulkRows(), val); };
         p.querySelector("[data-go]").onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") closePop(); };
         setTimeout(() => inp.focus(), 0);
       });
@@ -462,7 +512,8 @@
         });
         out.push(`<div class="sh-row ${r % 2 ? "z" : ""} ${rc}" data-ri="${r}" style="top:${y}px;height:${rh}px;width:${totalW}px">${cells}</div>`);
       }
-      $body.innerHTML = out.join("") || (data.length ? `<div class="sh-empty">No rows match. <button class="btn sm" data-clearall>Clear the search and filters</button></div>` : `<div class="sh-empty">${esc(cfg.empty || "Nothing here yet.")}</div>`);
+      const anyF = st.q.trim() || st.filters.some(ready), noMatch = srvOn ? anyF : data.length;
+      $body.innerHTML = out.join("") || (srvOn && srv.loading ? `<div class="sh-empty">Loading…</div>` : noMatch ? `<div class="sh-empty">No rows match. <button class="btn sm" data-clearall>Clear the search and filters</button></div>` : `<div class="sh-empty">${esc(cfg.empty || "Nothing here yet.")}</div>`);
       $body.querySelector("[data-clearall]")?.addEventListener("click", () => { st.q = ""; st.filters = []; full(); save(); });
       header(); summary(); bulkBar(); statusBar();
       root.classList.toggle("h-medium", st.rowH === "medium"); root.classList.toggle("h-tall", st.rowH === "tall" || st.rowH === "xtall"); root.classList.toggle("h-xtall", st.rowH === "xtall");
@@ -477,7 +528,8 @@
       } else if (sel && vc[sel.a.c] && vis[sel.a.r]) selTxt = `${esc(vc[sel.a.c].label)}${canEditCell(vc[sel.a.c], vis[sel.a.r]) ? "" : " (read-only)"}`;
       const vl = viewLabel(); if (vl !== lastLabel) { lastLabel = vl; cfg.onView?.(vl); }
       // v7.9 (Kyle, Wed 2 Dec 2026: "Maybe Total Rows - 21?"): the bar under the grid gives the row count, not the view's name again.
-      const shownN = vis.length, totalN = data.length, rowsTxt = shownN !== totalN ? `Rows: ${shownN.toLocaleString()} of ${totalN.toLocaleString()}` : `Total rows: ${totalN.toLocaleString()}`;
+      const shownN = vis.length, totalN = data.length, rowsTxt = srvOn ? (srv.total === null ? "Loading…" : `Total rows: ${srv.total.toLocaleString()}`)
+        : shownN !== totalN ? `Rows: ${shownN.toLocaleString()} of ${totalN.toLocaleString()}` : `Total rows: ${totalN.toLocaleString()}`;
       $status.innerHTML = `<span class="sh-vname">${rowsTxt}</span>${selTxt ? `<span>${selTxt}</span>` : ""}<span class="sh-saving ${statusErr?"err":""}">${busy ? "Saving…" : esc(statusMsg)}</span>`;
     }
     // The name of what's showing (v6.17): the saved view's name, or a short description of the filters and search.
@@ -499,7 +551,7 @@
       if (!s) s = cfg.allLabel || cfg.label || "All rows";
       return s.length > 70 ? s.slice(0, 68) + "…" : s;
     }
-    function viewLabel(){ const shown = vis.length, total = data.length; return `${describeView()} · ${shown !== total ? `${shown.toLocaleString()} of ${total.toLocaleString()}` : total.toLocaleString()}`; }
+    function viewLabel(){ if (srvOn) return `${describeView()} · ${srv.total === null ? "…" : srv.total.toLocaleString()}`; const shown = vis.length, total = data.length; return `${describeView()} · ${shown !== total ? `${shown.toLocaleString()} of ${total.toLocaleString()}` : total.toLocaleString()}`; }
     function full(){ compute(); toolbar(); if (st.mode === "board") { $sc.hidden = true; $board.hidden = false; drawBoard(); statusBar(); } else { $sc.hidden = false; $board.hidden = true; draw(); } }
 
     // ---------- Edits ----------
@@ -747,7 +799,7 @@
       if (h) { e.preventDefault(); return colMenu(h.querySelector(".sh-hm") || h, +h.dataset.hc); }
       const c = e.target.closest(".sh-c[data-r]"); if (!c) return; e.preventDefault();
       const r = +c.dataset.r, ci = +c.dataset.c, bx = box(); if (!bx || r < bx.r0 || r > bx.r1 || ci < bx.c0 || ci > bx.c1) select(r, ci); cellMenu(e.clientX, e.clientY); }, sig);
-    $sc.addEventListener("scroll", () => { paint(); }, { ...sig, passive:true });
+    $sc.addEventListener("scroll", () => { paint(); srvMore(); }, { ...sig, passive:true });
     new ResizeObserver(() => paint()).observe($sc);
 
     function startResize(e, i){ e.preventDefault(); e.stopPropagation(); const x0 = e.clientX, w0 = ws[i], key = vc[i].key, h = e.target; h.classList.add("on");
@@ -908,7 +960,7 @@
       const c = vc[i], fzd = i < fz;
       pop(b, `<h4>${esc(c.label)}</h4>
         <button class="mi" data-a="asc">Sort A → Z (1 → 9)</button><button class="mi" data-a="desc">Sort Z → A (9 → 1)</button><button class="mi" data-a="addsort">Add as a second sort</button><hr>
-        <button class="mi" data-a="filter">Filter by this column…</button><button class="mi" data-a="group">${st.group===c.key?"Stop grouping":"Group by this column"}</button><button class="mi" data-a="color">Color by this column…</button><hr>
+        <button class="mi" data-a="filter">Filter by this column…</button>${srvOn ? "" : `<button class="mi" data-a="group">${st.group===c.key?"Stop grouping":"Group by this column"}</button>`}<button class="mi" data-a="color">Color by this column…</button><hr>
         <button class="mi" data-a="selcol">Select the whole column</button><button class="mi" data-a="wrap">${st.wrap.includes(c.key)?"✓ ":""}Wrap text</button><button class="mi" data-a="fit">Fit width to contents</button>
         <button class="mi" data-a="freeze">${fzd && i === fz-1 ? "Unfreeze columns" : "Freeze columns up to here"}</button>
         <button class="mi" data-a="left" ${i?"":"disabled"}>Move left</button><button class="mi" data-a="right" ${i<vc.length-1?"":"disabled"}>Move right</button><button class="mi" data-a="hide">Hide this column</button>
@@ -978,9 +1030,12 @@
       });
     }
     function exportPop(b, onlySel){
-      const rows = onlySel || rowSel.size ? selectedRows() : vis, n = rows.length, name = (cfg.fileName || cfg.id || "sheet").replace(/[^\w\- ]+/g, "");
-      pop(b, `<h4>Download ${n.toLocaleString()} ${onlySel || rowSel.size ? "selected" : "showing"} rows</h4><button class="mi" data-x="xlsx">Excel file (.xlsx)</button><button class="mi" data-x="csv">CSV file (.csv)</button><button class="mi" data-x="copy">Copy to paste into Google Sheets</button><p class="hint" style="padding:4px 10px">Only the columns showing, in this order.</p>`, p => {
-        p.querySelectorAll("[data-x]").forEach(x => x.onclick = () => { closePop(); const aoa = [vc.map(c => c.label), ...rows.map(r => vc.map(c => text(c, r)))];
+      const viaSrv = srvOn && (allOn() || (!onlySel && !rowSel.size));
+      const pick = onlySel || rowSel.size ? selectedRows() : vis, n = viaSrv ? (srv.total ?? pick.length) : pick.length, name = (cfg.fileName || cfg.id || "sheet").replace(/[^\w\- ]+/g, "");
+      pop(b, `<h4>Download ${n.toLocaleString()} ${!viaSrv && (onlySel || rowSel.size) ? "selected" : allOn() ? "selected" : "matching"} rows</h4><button class="mi" data-x="xlsx">Excel file (.xlsx)</button><button class="mi" data-x="csv">CSV file (.csv)</button><button class="mi" data-x="copy">Copy to paste into Google Sheets</button><p class="hint" style="padding:4px 10px">Only the columns showing, in this order.</p>`, p => {
+        p.querySelectorAll("[data-x]").forEach(x => x.onclick = async () => { closePop(); let rows0 = pick;
+          if (viaSrv) { try { rows0 = await srvAll(); } catch (e) { say("Couldn't get the rows: " + (e.message || e)); return; } }
+          const rows = rows0, n = rows.length, aoa = [vc.map(c => c.label), ...rows.map(r => vc.map(c => text(c, r)))];
           if (x.dataset.x === "copy") { copyText(rowsToTSV(rows, vc)); say(`Copied ${n} rows with headings.`); return; }
           if (x.dataset.x === "xlsx" && window.XLSX) { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Sheet1"); XLSX.writeFile(wb, name + ".xlsx"); return; }
           const blob = new Blob(["﻿" + aoa.map(l => l.map(v => csvCell(String(v))).join(",")).join("\r\n")], { type:"text/csv" });
@@ -1116,7 +1171,7 @@
       visibleRows: () => vis.slice(), getState: snap, setState: s => { apply(s); save(); },
       addFilter(f){ st.filters = st.filters.filter(x => x.key !== f.key); st.filters.push(f); full(); save(); },
       setFilters(list){ st.filters = clone(list); full(); save(); },
-      refresh: () => full(), fit, viewLabel, focus: () => $sc.focus(), status(m){ statusMsg = m; statusErr = false; statusBar(); },
+      refresh: () => full(), fit, reload(){ if (srvOn) { srv.sig = null; full(); } }, total: () => srvOn ? srv.total : vis.length, viewLabel, focus: () => $sc.focus(), status(m){ statusMsg = m; statusErr = false; statusBar(); },
       clearChanges(){ chg = {}; paint(); }, edit: (list, o) => commit(list, o), changes: () => ({ ...chg }), openRow: row => openDrawer(row), redrawDrawer: () => openDrawer.redraw?.(),
       currentView: () => views.find(v => v.id === viewId) || null,
       // v7.18: where the cursor is, and put it on a row
