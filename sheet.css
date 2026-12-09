@@ -205,3 +205,14 @@ kbd{font:500 12px/1 var(--mono);padding:3px 5px;border:1px solid var(--line);bor
 .sh-taged .sh-chip button{border:0;background:none;padding:0 2px;cursor:pointer;color:var(--muted);font-size:14px;line-height:1}
 .sh-taged .sh-chip button:hover{color:var(--ink)}
 .sh-taged ul:empty{display:none}
+
+/* v7.74 grouped field pickers */
+.sh-pop .sh-fk{display:inline-flex;gap:4px;align-items:center;max-width:280px;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh-pop .sh-fk .sh-fg{color:var(--muted);font-size:12.5px}
+.sh-pop .sh-fpick{flex-basis:100%;display:flex;flex-direction:column;gap:4px}
+.sh-pop .sh-fl{display:flex;flex-direction:column;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:7px;padding:4px}
+.sh-pop .sh-fgh{font:700 11px/1.2 var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:8px 8px 3px;position:sticky;top:-4px;background:var(--panel)}
+.sh-pop .sh-fl .mi.on{background:var(--zebra);font-weight:600}
+.sh-pop .sh-cols2{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:min(520px,calc(100vw - 48px))}
+.sh-pop .sh-cl-h{font:600 12.5px/1.2 var(--body);color:var(--muted);margin:2px 2px 4px}
+@media (max-width:560px){.sh-pop .sh-cols2{grid-template-columns:1fr}}

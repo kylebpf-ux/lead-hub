@@ -66,6 +66,8 @@
     check: [["yes","is checked"],["no","is not checked"]],
   };
   const opKind = t => t === "select" || t === "tags" ? "select" : NUMERIC(t) ? "number" : DATEY(t) ? "date" : t === "check" ? "check" : "text";
+  // v7.74: a column can filter as another kind (filterAs), and a list column with no choices filters by its text
+  const opKindC = c => c.filterAs || (c.type === "tags" && !c.options ? "text" : opKind(c.type));
   const noValue = op => ["empty","not_empty","yes","no"].includes(op);
   const SUMS = { none:"None", filled:"Filled", empty:"Empty", unique:"Unique", pct:"Percent filled", sum:"Sum", avg:"Average", min:"Smallest", max:"Largest", checked:"Checked", earliest:"Earliest", latest:"Latest" };
   const sumsFor = t => ["none","filled","empty","unique","pct", ...(NUMERIC(t) ? ["sum","avg","min","max"] : []), ...(t === "check" ? ["checked"] : []), ...(DATEY(t) ? ["earliest","latest"] : [])];
@@ -232,6 +234,7 @@
     // in its own order, as in the browser).
     function srvSpec(){
       return { q: st.q.trim(), conj: st.conj === "or" ? "or" : "and",
+        ...(cfg.server.visibleOnly ? { cols: [...new Set([...(cfg.server.always || []), ...vc.map(c => c.key)])].sort() } : {}),
         filters: st.filters.filter(ready).map(f => ({ key: f.key, op: f.op, value: f.value })),
         sort: st.sort.filter(x => byKey[x.key]).map(x => { const c = byKey[x.key];
           return c.type === "select" && !c.text ? { key: x.key, dir: x.dir, order: opts(c).map(o => String(o.v)) } : { key: x.key, dir: x.dir }; }) };
@@ -258,7 +261,7 @@
     async function srvAll(cols){
       const spec = JSON.parse(srv.sig), out = [];
       if ((srv.total || 0) > 1000) say(`Getting ${srv.total.toLocaleString()} rows…`);
-      for (;;) { const r = await cfg.server.page({ ...spec, offset: out.length, limit: 1000, count: false, all: true, cols }); const rs = r.rows || [];
+      for (;;) { const r = await cfg.server.page({ ...spec, offset: out.length, limit: 1000, count: false, all: true, cols: cols || spec.cols }); const rs = r.rows || [];
         out.push(...rs); if (rs.length < 1000 || out.length >= 250000) break; }
       return out;
     }
@@ -543,7 +546,7 @@
           case "empty": return `${L} empty`; case "not_empty": return `${L} filled`;
           case "yes": return L; case "no": return `Not ${L.toLowerCase()}`;
         }
-        const opl = ((OPS[opKind(c.type)] || []).find(o => o[0] === f.op) || [, f.op])[1];
+        const opl = ((OPS[opKindC(c)] || []).find(o => o[0] === f.op) || [, f.op])[1];
         return `${L} ${opl.replace(" … ", ` ${f.value} `)}${/…/.test(opl) ? "" : " " + f.value}`; };
       const fl = st.filters.filter(ready), q = st.q.trim();
       let s = cur ? cur.name : fl.map(one).join(st.conj === "or" ? " or " : " · ");
@@ -883,13 +886,26 @@
     }
     function closePop(){ popEl?.remove(); popEl = null; }
     document.addEventListener("mousedown", e => { if (popEl && !popEl.contains(e.target) && !e.target.closest(".sh-tb,.sh-hm,[data-b]")) closePop(); }, sig);
-    const colOpts = (cur, filter = () => true) => cols.filter(filter).map(c => `<option value="${esc(c.key)}" ${c.key===cur?"selected":""}>${esc(c.label)}</option>`).join("");
+    // v7.74 (Kyle, Wed 9 Dec 2026: organize the filter and column lists "like professional software does"): columns can carry a
+    // group (cfg.groups gives the order); the pickers show them under group headings, with a search box for filters and columns.
+    const grouped = cols.some(c => c.group);
+    const groupOrder = () => [...new Set([...(cfg.groups || []), ...cols.map(c => c.group || "Other")])];
+    const inGroups = list => groupOrder().map(g => [g, list.filter(c => (c.group || "Other") === g)]).filter(([, l]) => l.length);
+    const colOpts = (cur, filter = () => true) => { const one = c => `<option value="${esc(c.key)}" ${c.key===cur?"selected":""}>${esc(c.label)}</option>`;
+      return grouped ? inGroups(cols.filter(filter)).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(one).join("")}</optgroup>`).join("") : cols.filter(filter).map(one).join(""); };
+    // The searchable field list (filters): group headings, the current field marked
+    const fieldList = (cur, filter = () => true) => `<input type="search" data-fq placeholder="Search fields" aria-label="Search fields"><div class="sh-fl" role="listbox">${
+      inGroups(cols.filter(filter)).map(([g, l]) => `<div class="sh-fgh" data-g="${esc(g)}">${esc(g)}</div>${l.map(c => `<button type="button" class="mi${c.key===cur?" on":""}" data-pk="${esc(c.key)}" data-g="${esc(g)}" role="option" aria-selected="${c.key===cur}">${esc(c.label)}</button>`).join("")}`).join("")}</div>`;
+    const fieldSearch = box => { const q = box.querySelector("[data-fq]").value.trim().toLowerCase();
+      box.querySelectorAll("[data-pk]").forEach(b => b.hidden = !!q && !b.textContent.toLowerCase().includes(q) && !b.dataset.g.toLowerCase().includes(q));
+      box.querySelectorAll(".sh-fgh").forEach(h => h.hidden = ![...box.querySelectorAll(`[data-pk][data-g="${CSS.escape(h.dataset.g)}"]`)].some(b => !b.hidden)); };
 
     function condEditor(list, onChange, { colors = false } = {}){
       return (p, place) => {
+        let picking = null;   // the filter whose field list is open
         const draw = () => {
           const pane = p.querySelector(".conds");
-          pane.innerHTML = list.map((f, i) => { const c = byKey[f.key] || cols[0], kind = opKind(c.type);
+          pane.innerHTML = list.map((f, i) => { const c = byKey[f.key] || cols[0], kind = opKindC(c);
             const ops = OPS[kind].map(([v, l]) => `<option value="${v}" ${v===f.op?"selected":""}>${esc(l)}</option>`).join("");
             let input = "";
             if (!noValue(f.op)) {
@@ -898,11 +914,18 @@
               else input = `<input ${kind==="date"?'type="date"':kind==="number"?'type="number"':'type="text"'} data-v value="${esc(f.value ?? "")}" placeholder="Value">`;
             }
             return `<div class="cond" data-i="${i}">${i ? (colors ? `<span class="hint">then</span>` : `<select data-conj ${i>1?"disabled":""}><option value="and" ${st.conj==="and"?"selected":""}>and</option><option value="or" ${st.conj==="or"?"selected":""}>or</option></select>`) : `<span class="hint">${colors ? "If" : "Where"}</span>`}
-              <select data-k>${colOpts(c.key)}</select><select data-op>${ops}</select>${input}
+              ${grouped ? `<button type="button" class="sh-fk" data-kb aria-expanded="${picking === i}" title="${esc(c.group || "")}">${c.group ? `<span class="sh-fg">${esc(c.group)} ›</span> ` : ""}${esc(c.label)} ▾</button>` : `<select data-k>${colOpts(c.key)}</select>`}<select data-op>${ops}</select>${input}
               ${colors ? `<span class="row">${COLORS.map(k => `<button class="sw k-${k} ${f.color===k?"on":""}" data-sw="${k}" title="${COLOR_NAMES[k]}" aria-label="${COLOR_NAMES[k]}"></button>`).join("")}</span><select data-where><option value="row" ${(f.where||"row")==="row"?"selected":""}>the row</option><option value="cell" ${f.where==="cell"?"selected":""}>just that cell</option></select>` : ""}
-              <button class="x" data-del title="Remove">×</button></div>`; }).join("") || `<p class="hint">${colors ? "No color rules yet." : "No filters yet. Every row shows."}</p>`;
+              <button class="x" data-del title="Remove">×</button>${picking === i ? `<div class="sh-fpick">${fieldList(c.key)}</div>` : ""}</div>`; }).join("") || `<p class="hint">${colors ? "No color rules yet." : "No filters yet. Every row shows."}</p>`;
           pane.querySelectorAll(".cond").forEach(el => { const f = list[+el.dataset.i];
-            el.querySelector("[data-k]").onchange = e => { f.key = e.target.value; const c = byKey[f.key]; f.op = OPS[opKind(c.type)][0][0]; f.value = opKind(c.type) === "select" ? [] : ""; draw(); onChange(); };
+            const setKey = k => { f.key = k; const c = byKey[f.key]; f.op = OPS[opKindC(c)][0][0]; f.value = opKindC(c) === "select" ? [] : ""; picking = null; draw(); onChange(); };
+            el.querySelector("[data-k]")?.addEventListener("change", e => setKey(e.target.value));
+            el.querySelector("[data-kb]")?.addEventListener("click", () => { picking = picking === +el.dataset.i ? null : +el.dataset.i; draw(); pane.querySelector("[data-fq]")?.focus(); });
+            const fp = el.querySelector(".sh-fpick");
+            if (fp) { fp.querySelector("[data-fq]").oninput = () => fieldSearch(fp);
+              fp.querySelector("[data-fq]").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); const b = [...fp.querySelectorAll("[data-pk]")].find(b => !b.hidden); if (b) setKey(b.dataset.pk); } };
+              fp.querySelectorAll("[data-pk]").forEach(b => b.onclick = () => setKey(b.dataset.pk));
+              fp.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
             el.querySelector("[data-op]").onchange = e => { f.op = e.target.value; if ((f.op === "last" || f.op === "next") && !f.value) f.value = 7; draw(); onChange(); };
             el.querySelector("[data-v]")?.addEventListener("input", e => { f.value = e.target.value; onChange(); });
             el.querySelector("[data-os]")?.addEventListener("input", e => { const q = e.target.value.trim().toLowerCase(); el.querySelectorAll(".opts label").forEach(l => { l.style.display = !q || l.textContent.toLowerCase().includes(q) || l.querySelector("input").checked ? "" : "none"; }); });
@@ -914,7 +937,7 @@
           });
           place();
         };
-        p.querySelector("[data-add]").onclick = () => { const c = (sel && vc[sel.a.c]) || vc[0] || cols[0]; list.push({ key: c.key, op: OPS[opKind(c.type)][0][0], value: opKind(c.type) === "select" ? [] : "", ...(colors ? { color: COLORS[list.length % COLORS.length], where:"row" } : {}) }); draw(); onChange(); };
+        p.querySelector("[data-add]").onclick = () => { const c = (sel && vc[sel.a.c]) || vc[0] || cols[0]; list.push({ key: c.key, op: OPS[opKindC(c)][0][0], value: opKindC(c) === "select" ? [] : "", ...(colors ? { color: COLORS[list.length % COLORS.length], where:"row" } : {}) }); draw(); onChange(); };
         p.querySelector("[data-clear]")?.addEventListener("click", () => { list.splice(0); draw(); onChange(); });
         draw();
       };
@@ -943,6 +966,7 @@
       });
     }
     function fieldsPop(b){
+      if (grouped) return fieldsPopGrouped(b);
       pop(b, `<h4>Columns</h4><div class="pane"><input type="text" data-q placeholder="Find a column"><div class="row"><button class="btn sm" data-show>Show all</button><button class="btn sm" data-hide>Hide all</button></div><div class="opts fl" style="max-height:340px"></div></div>`, (p, place) => {
         const draw = () => { const q = p.querySelector("[data-q]").value.toLowerCase(); const el = p.querySelector(".fl");
           el.innerHTML = st.order.map(k => byKey[k]).filter(c => c && c.label.toLowerCase().includes(q)).map(c => `<label class="chk" draggable="true" data-k="${esc(c.key)}"><span style="cursor:grab;color:var(--muted)">⠿</span><input type="checkbox" ${st.hidden.includes(c.key)?"":"checked"}> ${esc(c.label)}${c.editable?"":` <span class="hint">read-only</span>`}</label>`).join("");
@@ -955,6 +979,25 @@
         p.querySelector("[data-show]").onclick = () => { st.hidden = []; full(); save(); draw(); };
         p.querySelector("[data-hide]").onclick = () => { st.hidden = cols.slice(1).map(c => c.key); full(); save(); draw(); };
         draw(); });
+    }
+    // v7.74: grouped like HubSpot's "Choose which columns you see": search, every field under its group to tick, and the shown
+    // columns in their order on the right (drag to reorder, × to hide).
+    function fieldsPopGrouped(b){
+      pop(b, `<h4>Columns</h4><div class="pane"><input type="search" data-q placeholder="Search columns" aria-label="Search columns"><div class="sh-cols2"><div><div class="sh-cl-h">All columns</div><div class="opts sh-fl" data-all style="max-height:360px"></div></div><div><div class="sh-cl-h">Shown <span data-n></span></div><div class="opts" data-shown style="max-height:360px"></div><div class="row"><button class="btn sm" data-hide>Hide all</button></div></div></div></div>`, (p, place) => {
+        const draw = () => { const q = p.querySelector("[data-q]").value.trim().toLowerCase(), hit = c => !q || c.label.toLowerCase().includes(q) || (c.group || "").toLowerCase().includes(q);
+          p.querySelector("[data-all]").innerHTML = inGroups(cols.filter(hit)).map(([g, l]) => `<div class="sh-fgh">${esc(g)}</div>${l.map(c => `<label class="chk" data-k="${esc(c.key)}"><input type="checkbox" ${st.hidden.includes(c.key)?"":"checked"} ${c === cols[0] ? "disabled" : ""}> ${esc(c.label)}</label>`).join("")}`).join("") || `<p class="hint">No column matches.</p>`;
+          const shown = st.order.map(k => byKey[k]).filter(c => c && !st.hidden.includes(c.key));
+          p.querySelector("[data-n]").textContent = `(${shown.length})`;
+          p.querySelector("[data-shown]").innerHTML = shown.filter(hit).map(c => `<div class="chk" draggable="true" data-k="${esc(c.key)}"><span style="cursor:grab;color:var(--muted)">⠿</span><span style="flex:1">${esc(c.label)}</span>${c === cols[0] ? "" : `<button class="x" data-x title="Hide" aria-label="Hide ${esc(c.label)}">×</button>`}</div>`).join("");
+          p.querySelectorAll("[data-all] label[data-k] input").forEach(i => i.onchange = e => { const k = i.closest("[data-k]").dataset.k; st.hidden = e.target.checked ? st.hidden.filter(x => x !== k) : [...st.hidden, k]; full(); save(); draw(); });
+          p.querySelectorAll("[data-shown] [data-k]").forEach(l => { const k = l.dataset.k;
+            l.querySelector("[data-x]")?.addEventListener("click", () => { st.hidden = [...st.hidden, k]; full(); save(); draw(); });
+            l.ondragstart = e => e.dataTransfer.setData("text/x-col", k); l.ondragover = e => e.preventDefault();
+            l.ondrop = e => { e.preventDefault(); const from = e.dataTransfer.getData("text/x-col"); if (!from || from === k) return; const o = st.order.filter(x => x !== from); o.splice(o.indexOf(k), 0, from); st.order = o; full(); save(); draw(); }; });
+          place(); };
+        p.querySelector("[data-q]").oninput = draw;
+        p.querySelector("[data-hide]").onclick = () => { st.hidden = cols.slice(1).map(c => c.key); full(); save(); draw(); };
+        draw(); setTimeout(() => p.querySelector("[data-q]").focus(), 0); });
     }
     function heightPop(b){
       pop(b, `<h4>Row height</h4>${[["short","Short (one line)"],["medium","Medium (two lines in wrapped columns)"],["tall","Tall (four lines)"],["xtall","Extra tall (seven lines)"]].map(([h, l]) => `<button class="mi" data-h="${h}">${st.rowH===h?"✓":"<span style='width:1ch'></span>"} ${l}</button>`).join("")}`, p => {
@@ -972,9 +1015,9 @@
         p.querySelectorAll("[data-a]").forEach(x => x.onclick = () => { const a = x.dataset.a; closePop();
           if (a === "asc" || a === "desc") { st.sort = [{ key:c.key, dir:a }]; full(); save(); }
           if (a === "addsort") { st.sort = st.sort.filter(s => s.key !== c.key); st.sort.push({ key:c.key, dir:"asc" }); full(); save(); }
-          if (a === "filter") { st.filters.push({ key:c.key, op: OPS[opKind(c.type)][0][0], value: opKind(c.type) === "select" ? [] : "" }); filterPop($bar.querySelector('[data-t="filter"]')); }
+          if (a === "filter") { st.filters.push({ key:c.key, op: OPS[opKindC(c)][0][0], value: opKindC(c) === "select" ? [] : "" }); filterPop($bar.querySelector('[data-t="filter"]')); }
           if (a === "group") { st.group = st.group === c.key ? "" : c.key; st.collapsed = []; full(); save(); }
-          if (a === "color") { st.colors.push({ key:c.key, op: OPS[opKind(c.type)][0][0], value: opKind(c.type) === "select" ? [] : "", color:"green", where:"row" }); colorsPop($bar.querySelector('[data-t="colors"]')); }
+          if (a === "color") { st.colors.push({ key:c.key, op: OPS[opKindC(c)][0][0], value: opKindC(c) === "select" ? [] : "", color:"green", where:"row" }); colorsPop($bar.querySelector('[data-t="colors"]')); }
           if (a === "selcol") { sel = { a:{ r:0, c:i }, f:{ r: vis.length-1, c:i } }; remember(); paint(); $sc.focus(); }
           if (a === "wrap") { st.wrap = st.wrap.includes(c.key) ? st.wrap.filter(k => k !== c.key) : [...st.wrap, c.key]; full(); save(); }
           if (a === "fit") fitWidth(i);
@@ -1004,7 +1047,7 @@
             pop(null, `<h4>${esc(c.label)}</h4><div style="max-width:520px;max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.5;padding:2px 2px 6px">${esc(t)}</div><button class="btn sm" data-x>Close</button>`,
               p2 => { p2.querySelector("[data-x]").onclick = () => { closePop(); $sc.focus({ preventScroll:true }); }; }, { x, y }); return; }
           if (a === "wrapcol") { st.wrap = st.wrap.includes(c.key) ? st.wrap.filter(k => k !== c.key) : [...st.wrap, c.key]; full(); save(); }
-          if (a === "only" || a === "hide") { const v = val(c, row), kind = opKind(c.type);
+          if (a === "only" || a === "hide") { const v = val(c, row), kind = opKindC(c);
             st.filters.push(kind === "select" ? { key:c.key, op: a === "only" ? "any" : "none", value:[v ?? ""] } : empty(c, row) ? { key:c.key, op: a === "only" ? "empty" : "not_empty" } : kind === "check" ? { key:c.key, op: (!!v) === (a === "only") ? "yes" : "no" } : { key:c.key, op: a === "only" ? "is" : "is_not", value: kind === "date" ? String(v).slice(0,10) : text(c, row) });
             if (kind === "date" && !empty(c,row)) st.filters[st.filters.length-1].op = a === "only" ? "on" : "not_empty";
             full(); save(); }
