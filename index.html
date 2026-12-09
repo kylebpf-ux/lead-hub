@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="sheet.css?v=7.67-e40e3413">
-<script src="sheet.js?v=7.67-b912f932"></script>
+<script src="sheet.js?v=7.67-8d253abc"></script>
 <style>
 :root{
   --bg:#EEF1F4; --panel:#FFFFFF; --ink:#16202C; --muted:#5A6676; --line:#D5DBE2; --zebra:#F6F8FA;
@@ -5931,9 +5931,10 @@ body.side-mini .side .navb a{padding-left:0}
   // v7.67 (Kyle, Wed 9 Dec 2026: "go ahead and build the filtering done on the server"): the four record lists ask the database
   // for one page at a time (sheet_rows, migration 0238): Search, Filter, Sort and saved views run there, the sheet loads the next
   // 100 rows as you scroll, and Download and "Select all N that match" get every matching row. Money comes back only for admins.
-  const sheetPage = (object, extra) => async ({ q, filters, conj, sort, offset, limit, count }) => {
+  const SHEET_KEYS = { contacts: ["id"], products: ["id"], orders: ["tc_order"], plans: ["id", "tc_order"] };
+  const sheetPage = (object, extra) => async ({ q, filters, conj, sort, offset, limit, count, cols }) => {
     const { data, error } = await sb.rpc("sheet_rows", { p_object: object, p_q: q || "", p_filters: [...(filters || []), ...(extra || [])], p_conj: conj || "and",
-      p_sort: sort || [], p_offset: offset || 0, p_limit: limit || 100, p_count: !!count });
+      p_sort: sort || [], p_offset: offset || 0, p_limit: limit || 100, p_count: !!count, p_cols: cols ? [...new Set([...SHEET_KEYS[object], ...cols])] : null });
     if (error) throw error;
     return { rows: data?.rows || [], total: data?.total };
   };

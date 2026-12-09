@@ -42,7 +42,7 @@
    Column option bare: true = a filter on it is named by its values alone ("To vet", not "Status: To vet").
    api: setRows, setColumns, getState, setState, addFilter, selectedRows, visibleRows, refresh, focus, status, el, destroy
    Server mode (v7.67, Kyle Wed 9 Dec 2026: "go ahead and build the filtering done on the server"):
-     server: { page: async ({ q, filters, conj, sort, offset, limit, count }) => ({ rows, total }) }
+     server: { page: async ({ q, filters, conj, sort, offset, limit, count, cols }) => ({ rows, total }) }   (cols: only these, for Download)
      The database searches, filters, sorts and pages (sheet_rows, migration 0238); the sheet holds only the rows loaded so far,
      loads the next 100 as you scroll, and gets every matching row for Download and "Select all N matching". Group, Board and
      Find & replace are off in server mode (they need every row in the browser). api.reload() asks again. */
@@ -239,7 +239,7 @@
     function srvFetch(reset){
       clearTimeout(srv.t);
       const go = async () => {
-        const my = ++srv.seq, spec = JSON.parse(srv.sig); srv.loading = true; statusBar();
+        const my = ++srv.seq, spec = JSON.parse(srv.sig); srv.loading = true; srv.resetting = reset; statusBar();
         try {
           const r = await cfg.server.page({ ...spec, offset: reset ? 0 : data.length, limit: PAGE, count: reset });
           if (my !== srv.seq) return;
@@ -249,16 +249,16 @@
           else data = data.concat(got);
           srv.done = got.length < PAGE || data.length >= (srv.total ?? 0);
         } catch (e) { if (my === srv.seq) { srv.done = true; say("Couldn't load the rows: " + (e.message || e)); } }
-        finally { if (my === srv.seq) { srv.loading = false; compute(); if (st.mode === "board") drawBoard(); else paint(); statusBar(); } }
+        finally { if (my === srv.seq) { srv.loading = false; srv.resetting = false; compute(); if (st.mode === "board") drawBoard(); else paint(); statusBar(); } }
       };
       if (reset) { srv.t = setTimeout(go, srv.first ? 0 : 250); srv.first = false; } else go();
     }
     function srvMore(){ if (srvOn && !srv.loading && !srv.done && $sc.scrollTop + $sc.clientHeight > HEAD + bodyH - 500) srvFetch(false); }
     // Every row that matches (for Download and "Select all N matching"), 1,000 at a time
-    async function srvAll(){
+    async function srvAll(cols){
       const spec = JSON.parse(srv.sig), out = [];
       if ((srv.total || 0) > 1000) say(`Getting ${srv.total.toLocaleString()} rows…`);
-      for (;;) { const r = await cfg.server.page({ ...spec, offset: out.length, limit: 1000, count: false, all: true }); const rs = r.rows || [];
+      for (;;) { const r = await cfg.server.page({ ...spec, offset: out.length, limit: 1000, count: false, all: true, cols }); const rs = r.rows || [];
         out.push(...rs); if (rs.length < 1000 || out.length >= 250000) break; }
       return out;
     }
@@ -528,7 +528,7 @@
       } else if (sel && vc[sel.a.c] && vis[sel.a.r]) selTxt = `${esc(vc[sel.a.c].label)}${canEditCell(vc[sel.a.c], vis[sel.a.r]) ? "" : " (read-only)"}`;
       const vl = viewLabel(); if (vl !== lastLabel) { lastLabel = vl; cfg.onView?.(vl); }
       // v7.9 (Kyle, Wed 2 Dec 2026: "Maybe Total Rows - 21?"): the bar under the grid gives the row count, not the view's name again.
-      const shownN = vis.length, totalN = data.length, rowsTxt = srvOn ? (srv.total === null ? "Loading…" : `Total rows: ${srv.total.toLocaleString()}`)
+      const shownN = vis.length, totalN = data.length, rowsTxt = srvOn ? (srv.total === null || srv.resetting ? "Loading…" : `Total rows: ${srv.total.toLocaleString()}`)
         : shownN !== totalN ? `Rows: ${shownN.toLocaleString()} of ${totalN.toLocaleString()}` : `Total rows: ${totalN.toLocaleString()}`;
       $status.innerHTML = `<span class="sh-vname">${rowsTxt}</span>${selTxt ? `<span>${selTxt}</span>` : ""}<span class="sh-saving ${statusErr?"err":""}">${busy ? "Saving…" : esc(statusMsg)}</span>`;
     }
@@ -1034,7 +1034,7 @@
       const pick = onlySel || rowSel.size ? selectedRows() : vis, n = viaSrv ? (srv.total ?? pick.length) : pick.length, name = (cfg.fileName || cfg.id || "sheet").replace(/[^\w\- ]+/g, "");
       pop(b, `<h4>Download ${n.toLocaleString()} ${!viaSrv && (onlySel || rowSel.size) ? "selected" : allOn() ? "selected" : "matching"} rows</h4><button class="mi" data-x="xlsx">Excel file (.xlsx)</button><button class="mi" data-x="csv">CSV file (.csv)</button><button class="mi" data-x="copy">Copy to paste into Google Sheets</button><p class="hint" style="padding:4px 10px">Only the columns showing, in this order.</p>`, p => {
         p.querySelectorAll("[data-x]").forEach(x => x.onclick = async () => { closePop(); let rows0 = pick;
-          if (viaSrv) { try { rows0 = await srvAll(); } catch (e) { say("Couldn't get the rows: " + (e.message || e)); return; } }
+          if (viaSrv) { try { rows0 = await srvAll(vc.map(c => c.key)); } catch (e) { say("Couldn't get the rows: " + (e.message || e)); return; } }
           const rows = rows0, n = rows.length, aoa = [vc.map(c => c.label), ...rows.map(r => vc.map(c => text(c, r)))];
           if (x.dataset.x === "copy") { copyText(rowsToTSV(rows, vc)); say(`Copied ${n} rows with headings.`); return; }
           if (x.dataset.x === "xlsx" && window.XLSX) { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Sheet1"); XLSX.writeFile(wb, name + ".xlsx"); return; }
