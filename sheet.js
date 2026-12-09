@@ -888,11 +888,11 @@
     document.addEventListener("mousedown", e => { if (popEl && !popEl.contains(e.target) && !e.target.closest(".sh-tb,.sh-hm,[data-b]")) closePop(); }, sig);
     // v7.74 (Kyle, Wed 9 Dec 2026: organize the filter and column lists "like professional software does"): columns can carry a
     // group (cfg.groups gives the order); the pickers show them under group headings, with a search box for filters and columns.
-    const grouped = cols.some(c => c.group);
+    const grouped = () => cols.some(c => c.group);
     const groupOrder = () => [...new Set([...(cfg.groups || []), ...cols.map(c => c.group || "Other")])];
     const inGroups = list => groupOrder().map(g => [g, list.filter(c => (c.group || "Other") === g)]).filter(([, l]) => l.length);
     const colOpts = (cur, filter = () => true) => { const one = c => `<option value="${esc(c.key)}" ${c.key===cur?"selected":""}>${esc(c.label)}</option>`;
-      return grouped ? inGroups(cols.filter(filter)).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(one).join("")}</optgroup>`).join("") : cols.filter(filter).map(one).join(""); };
+      return grouped() ? inGroups(cols.filter(filter)).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(one).join("")}</optgroup>`).join("") : cols.filter(filter).map(one).join(""); };
     // The searchable field list (filters): group headings, the current field marked
     const fieldList = (cur, filter = () => true) => `<input type="search" data-fq placeholder="Search fields" aria-label="Search fields"><div class="sh-fl" role="listbox">${
       inGroups(cols.filter(filter)).map(([g, l]) => `<div class="sh-fgh" data-g="${esc(g)}">${esc(g)}</div>${l.map(c => `<button type="button" class="mi${c.key===cur?" on":""}" data-pk="${esc(c.key)}" data-g="${esc(g)}" role="option" aria-selected="${c.key===cur}">${esc(c.label)}</button>`).join("")}`).join("")}</div>`;
@@ -914,7 +914,7 @@
               else input = `<input ${kind==="date"?'type="date"':kind==="number"?'type="number"':'type="text"'} data-v value="${esc(f.value ?? "")}" placeholder="Value">`;
             }
             return `<div class="cond" data-i="${i}">${i ? (colors ? `<span class="hint">then</span>` : `<select data-conj ${i>1?"disabled":""}><option value="and" ${st.conj==="and"?"selected":""}>and</option><option value="or" ${st.conj==="or"?"selected":""}>or</option></select>`) : `<span class="hint">${colors ? "If" : "Where"}</span>`}
-              ${grouped ? `<button type="button" class="sh-fk" data-kb aria-expanded="${picking === i}" title="${esc(c.group || "")}">${c.group ? `<span class="sh-fg">${esc(c.group)} ›</span> ` : ""}${esc(c.label)} ▾</button>` : `<select data-k>${colOpts(c.key)}</select>`}<select data-op>${ops}</select>${input}
+              ${grouped() ? `<button type="button" class="sh-fk" data-kb aria-expanded="${picking === i}" title="${esc(c.group || "")}">${c.group ? `<span class="sh-fg">${esc(c.group)} ›</span> ` : ""}${esc(c.label)} ▾</button>` : `<select data-k>${colOpts(c.key)}</select>`}<select data-op>${ops}</select>${input}
               ${colors ? `<span class="row">${COLORS.map(k => `<button class="sw k-${k} ${f.color===k?"on":""}" data-sw="${k}" title="${COLOR_NAMES[k]}" aria-label="${COLOR_NAMES[k]}"></button>`).join("")}</span><select data-where><option value="row" ${(f.where||"row")==="row"?"selected":""}>the row</option><option value="cell" ${f.where==="cell"?"selected":""}>just that cell</option></select>` : ""}
               <button class="x" data-del title="Remove">×</button>${picking === i ? `<div class="sh-fpick">${fieldList(c.key)}</div>` : ""}</div>`; }).join("") || `<p class="hint">${colors ? "No color rules yet." : "No filters yet. Every row shows."}</p>`;
           pane.querySelectorAll(".cond").forEach(el => { const f = list[+el.dataset.i];
@@ -966,7 +966,7 @@
       });
     }
     function fieldsPop(b){
-      if (grouped) return fieldsPopGrouped(b);
+      if (grouped()) return fieldsPopGrouped(b);
       pop(b, `<h4>Columns</h4><div class="pane"><input type="text" data-q placeholder="Find a column"><div class="row"><button class="btn sm" data-show>Show all</button><button class="btn sm" data-hide>Hide all</button></div><div class="opts fl" style="max-height:340px"></div></div>`, (p, place) => {
         const draw = () => { const q = p.querySelector("[data-q]").value.toLowerCase(); const el = p.querySelector(".fl");
           el.innerHTML = st.order.map(k => byKey[k]).filter(c => c && c.label.toLowerCase().includes(q)).map(c => `<label class="chk" draggable="true" data-k="${esc(c.key)}"><span style="cursor:grab;color:var(--muted)">⠿</span><input type="checkbox" ${st.hidden.includes(c.key)?"":"checked"}> ${esc(c.label)}${c.editable?"":` <span class="hint">read-only</span>`}</label>`).join("");
