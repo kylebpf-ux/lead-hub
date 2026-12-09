@@ -865,7 +865,11 @@
     let popEl = null;
     function pop(anchor, html, mount, at){
       closePop(); const p = document.createElement("div"); p.className = "sh-pop"; p.innerHTML = html; document.body.appendChild(p); popEl = p;
-      const place = () => { const r = at ? { left: at.x, bottom: at.y, top: at.y } : anchor.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+      // v7.73: the toolbar redraws when a filter is added (Filter -> Filter (1)), which removes the button this opened from; find the
+      // new one, or keep the box where it is (Kyle's screenshot, Wed 9 Dec 2026: the filter box jumped to the top-left, under the top bar).
+      const tkey = anchor?.dataset?.t;
+      const place = () => { if (!at && anchor && !anchor.isConnected) { const a = tkey && root.querySelector(`[data-t="${tkey}"]`); if (a) anchor = a; else if (p.style.top) return; }
+        const r = at ? { left: at.x, bottom: at.y, top: at.y } : anchor.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
         // v7.9: open below the button; go above only if it fits there without slipping under the app's top bar; otherwise stay
         // below and scroll inside (Kyle's screenshot, Wed 2 Dec 2026: the Group menu opened above and was cut off).
         const topMin = (document.querySelector("header.bar")?.getBoundingClientRect().bottom || 0) + 8;
