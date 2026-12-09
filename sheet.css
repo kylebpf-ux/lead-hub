@@ -44,7 +44,7 @@
 .sh-c>.sh-t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .sh-c.wrap{white-space:normal;align-items:flex-start;padding-top:6px}
 .sh-c.wrap>.sh-t{white-space:normal;word-break:break-word;line-height:21px;overflow:visible;text-overflow:clip}
-.sh-c.ro{color:color-mix(in srgb,var(--ink) 82%,var(--muted))}
+.sh-c.ro{color:color-mix(in srgb,var(--ink) 82%,var(--muted));cursor:default}
 .sh-c.num{justify-content:flex-end;font-family:var(--mono);font-size:14px}
 .sh-c.mono{font-family:var(--mono);font-size:14px}
 .sh-c a{color:var(--accent)}
@@ -197,3 +197,11 @@ kbd{font:500 12px/1 var(--mono);padding:3px 5px;border:1px solid var(--line);bor
 /* v7.9: a bulk action that doesn't apply to the ticked rows looks unavailable (hover says why) */
 .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed;filter:grayscale(1)}
 .sh-tog{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-soft);font-size:14px;cursor:pointer;white-space:nowrap}.sh-tog input{width:15px;height:15px;accent-color:var(--accent)}
+
+/* v7.65 tag cell editor */
+.sh-taged .sh-tchips{display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px 0}
+.sh-taged .sh-tchips:empty{display:none}
+.sh-taged .sh-chip{display:inline-flex;align-items:center;gap:2px;margin:0}
+.sh-taged .sh-chip button{border:0;background:none;padding:0 2px;cursor:pointer;color:var(--muted);font-size:14px;line-height:1}
+.sh-taged .sh-chip button:hover{color:var(--ink)}
+.sh-taged ul:empty{display:none}

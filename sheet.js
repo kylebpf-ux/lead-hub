@@ -8,7 +8,9 @@
      columns: [{ key, label, type, options, width, editable, get, text, html, cls, pill, wrap, long, validate, hint }],
         type: text | long | number | money | date | datetime | select | multi | tags | check | url | email
         tags (v7.62): a list of values from `options` (e.g. products bought): shown as chips, filtered with is any of / is none of,
-              with a search box when there are many options. Read-only.
+              with a search box when there are many options. Read-only unless editable: then the cell edits as chips with type-ahead
+              from `options`; create: true lets a new value be typed (v7.65, contact tags).
+        bulkSet: false   leave this column out of "Change a field for all" (the host gives its own bulk action)
         options: [value] or [{value,label}] or () => [...]   (select)
         editable: bool or (row) => bool
         get(row) -> raw value; text(row) -> text used for search/filter/copy; html(row) -> cell HTML
@@ -21,7 +23,8 @@
      onOpen(row), openLabel,  // "Open full record"
      openCols: [key],         // v7.9: double-clicking a cell in these columns calls onOpen(row)
      drawer(row, el),         // add more to the expanded-row panel (notes, history …)
-     bulk: [{ label, run(rows) }],
+     bulk: [{ label, run(rows), ask }],  // v7.65 ask: { title, type: "select" | "text", options, placeholder, go }: the button asks
+                              // for one value first, then run(rows, value) (Set owner, Add tag)
      toolbar(el),             // add host controls to the toolbar
      toast(msg), empty, height, rowNumber(row),
      // v6.17 (Thu 19 Nov 2026), all optional:
@@ -348,14 +351,28 @@
       $bulk.hidden = !n; if (!n) return;
       $bulk.innerHTML = `<b>${n.toLocaleString()} row${n>1?"s":""} selected</b>
         ${bulkList().map((b,i) => `<button class="btn sm ${i===0?"primary":""}" data-bh="${i}">${esc(b.label)}</button>`).join("")}
-        ${cols.some(c => c.editable) ? `<button class="btn sm" data-b="set">Change a field for all ${n}</button>` : ""}
+        ${cols.some(c => c.editable && c.bulkSet !== false) ? `<button class="btn sm" data-b="set">Change a field for all ${n}</button>` : ""}
         <button class="btn sm" data-b="copy">Copy rows</button><button class="btn sm" data-b="export">Download these rows</button>
         <button class="btn sm" data-b="clear">Clear selection</button>`;
       $bulk.querySelector('[data-b="set"]')?.addEventListener("click", e => setFieldPop(e.target));
       $bulk.querySelector('[data-b="copy"]').onclick = () => { const rows = selectedRows(); copyText(rowsToTSV(rows, vc)); say(`Copied ${rows.length} rows. Paste them into Google Sheets or Excel.`); };
       $bulk.querySelector('[data-b="export"]').onclick = e => exportPop(e.target, true);
       $bulk.querySelector('[data-b="clear"]').onclick = () => { rowSel.clear(); paint(); };
-      $bulk.querySelectorAll("[data-bh]").forEach(b => b.onclick = () => bulkList()[+b.dataset.bh].run(selectedRows()));
+      $bulk.querySelectorAll("[data-bh]").forEach(b => b.onclick = () => { const x = bulkList()[+b.dataset.bh]; x.ask ? askPop(b, x) : x.run(selectedRows()); });
+    }
+    // v7.65: a bulk action that needs one value first (Set owner, Add tag, Remove tag)
+    function askPop(btn, b){
+      const rows = selectedRows(), a = b.ask, o = (typeof a.options === "function" ? a.options(rows) : a.options || []).map(x => x && typeof x === "object" ? { v:x.value, l:String(x.label ?? x.value) } : { v:x, l:String(x) });
+      const dl = "sh-ask-" + Math.random().toString(36).slice(2);
+      pop(btn, `<h4>${esc(a.title || b.label)}</h4><div class="pane">${a.type === "select"
+          ? `<select data-in>${a.empty ? `<option value="">${esc(a.empty)}</option>` : ""}${o.map(x => `<option value="${esc(x.v)}">${esc(x.l)}</option>`).join("")}</select>`
+          : `<input type="text" data-in list="${dl}" placeholder="${esc(a.placeholder || "")}" maxlength="60"><datalist id="${dl}">${o.map(x => `<option value="${esc(x.v)}">`).join("")}</datalist>`}
+        <div class="row"><button class="btn sm primary" data-go>${esc((a.go || b.label) + " · " + rows.length.toLocaleString())}</button></div></div>`, p => {
+        const inp = p.querySelector("[data-in]"), go = async () => { const v = inp.value.trim(); if (a.type !== "select" && !v) return inp.focus();
+          closePop(); await b.run(rows, a.type === "select" ? (o.find(x => String(x.v) === inp.value)?.v ?? null) : v); };
+        p.querySelector("[data-go]").onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") closePop(); };
+        setTimeout(() => inp.focus(), 0);
+      });
     }
     function header(){
       const sortOf = k => st.sort.findIndex(s => s.key === k), filtered = k => st.filters.some(f => f.key === k);
@@ -545,6 +562,7 @@
       if (col.type === "check") { commit([{ row, key: col.key, value: !val(col, row) }], { raw:true }); return; }
       scrollTo(r, c);
       if (col.type === "select") return pickEditor(r, c, seed);
+      if (col.type === "tags") return tagEditor(r, c, seed);
       const long = col.type === "long" || col.long || col.type === "multi" || col.type === "tags" || st.rowH !== "short";
       const el = document.createElement(long ? "textarea" : "input"); el.className = "sh-ed";
       if (!long) el.type = col.type === "date" ? "date" : NUMERIC(col.type) ? "text" : "text";
@@ -582,6 +600,40 @@
       ul.onmousedown = e => { const li = e.target.closest("li[data-i]"); if (!li) return; e.preventDefault(); done(list[+li.dataset.i]); };
       inp.onblur = () => setTimeout(() => done(null), 0);
       drawL(); if (seed) inp.oninput(); else { hi = Math.max(0, list.findIndex(x => same(x.v, cur))); drawL(); } inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+
+    // v7.65: tags as chips with type-ahead. Enter adds the highlighted (or typed) tag; Enter on an empty box saves; Tab saves and
+    // moves right; Backspace on an empty box removes the last chip; Esc cancels.
+    function tagEditor(r, c, seed){
+      const col = vc[c], row = vis[r], start = [...(val(col, row) || [])]; let cur = [...start], hi = 0, list = [];
+      const el = document.createElement("div"); el.className = "sh-pick sh-taged";
+      el.innerHTML = `<div class="sh-tchips"></div><input placeholder="Add a tag" value="${esc(seed || "")}" maxlength="60" aria-label="${esc(col.label)}"><ul role="listbox"></ul>`;
+      editing = { r, c, el }; $sc.appendChild(el); placeEditor();
+      const inp = el.querySelector("input"), ul = el.querySelector("ul"), box = el.querySelector(".sh-tchips");
+      const has = t => cur.some(x => x.toLowerCase() === t.toLowerCase());
+      const drawC = () => { box.innerHTML = cur.map((t, i) => `<span class="sh-chip">${esc(t)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(t)}">×</button></span>`).join(""); placeEditor(); };
+      const drawL = () => { const t = inp.value.trim(), tl = t.toLowerCase();
+        list = opts(col).map(x => x.l).filter(x => !has(x) && (!tl || x.toLowerCase().includes(tl))).slice(0, 50).map(x => ({ v:x, l:x }));
+        if (t && col.create && !has(t) && !opts(col).some(x => x.l.toLowerCase() === tl)) list.push({ v:t, l:`Add “${t}”`, add:true });
+        hi = Math.min(hi, Math.max(0, list.length - 1));
+        ul.innerHTML = list.map((x, i) => `<li data-i="${i}" class="${i===hi?"on":""}">${esc(x.l)}</li>`).join("");
+        ul.children[hi]?.scrollIntoView({ block:"nearest" }); };
+      const add = x => { if (!x) return; const t = String(x.v).replace(/\s+/g, " ").trim().slice(0, 60); if (t && !has(t)) cur.push(t); inp.value = ""; hi = 0; drawC(); drawL(); };
+      const done = (save, move) => { if (!editing || editing.el !== el) return; editing = null; el.remove(); $sc.focus({ preventScroll:true });
+        if (save && !same(cur, start)) commit([{ row, key: col.key, value: cur }], { raw:true }); if (move) moveBy(0, move, false); else paint(); };
+      inp.oninput = () => { hi = 0; drawL(); };
+      inp.onkeydown = e => { e.stopPropagation();
+        if (e.key === "ArrowDown") { e.preventDefault(); hi = Math.min(list.length - 1, hi + 1); drawL(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); hi = Math.max(0, hi - 1); drawL(); }
+        else if (e.key === "Enter") { e.preventDefault(); if (inp.value.trim()) add(list[hi] || (col.create ? { v: inp.value } : null)); else done(true); }
+        else if (e.key === "Tab") { e.preventDefault(); if (inp.value.trim() && list[hi]) add(list[hi]); done(true, e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); done(false); }
+        else if (e.key === "Backspace" && !inp.value && cur.length) { cur.pop(); drawC(); drawL(); } };
+      el.onmousedown = e => { const li = e.target.closest("li[data-i]"), rm = e.target.closest("[data-rm]");
+        if (li) { e.preventDefault(); add(list[+li.dataset.i]); } else if (rm) { e.preventDefault(); cur.splice(+rm.dataset.rm, 1); drawC(); drawL(); }
+        else if (e.target !== inp) e.preventDefault(); };
+      inp.onblur = () => setTimeout(() => { if (!el.contains(document.activeElement)) done(true); }, 0);
+      drawC(); drawL(); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
     }
 
     // ---------- Selection and moving ----------
@@ -935,7 +987,7 @@
           const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name + ".csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }); });
     }
     function setFieldPop(b){
-      const rows = selectedRows(), ed = cols.filter(c => c.editable && c.type !== "long");
+      const rows = selectedRows(), ed = cols.filter(c => c.editable && c.type !== "long" && c.bulkSet !== false);
       pop(b, `<h4>Change a field for ${rows.length} rows</h4><div class="pane"><select data-k>${ed.map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("")}</select><div data-v></div><div class="row"><button class="btn sm primary" data-go>Change ${rows.length} rows</button></div><p class="hint">${MOD}+Z undoes it.</p></div>`, (p, place) => {
         const vEl = p.querySelector("[data-v]"), kEl = p.querySelector("[data-k]");
         const drawV = () => { const c = byKey[kEl.value];
