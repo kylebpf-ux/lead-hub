@@ -2014,8 +2014,8 @@ body.side-mini .side .navb a{padding-left:0}
     // v7.84 (migration 0360): who's out today, from the team Google Calendar and the BPF workspace calendar
     sb.from("calendar_out_today").select("who,out_kind,title").then(r => { if (r.error || !r.data?.length || location.hash !== at) return;
       const hd = m.querySelector(".view > .inline"); if (!hd) return;
-      hd.insertAdjacentHTML("afterend", `<div id="outToday" style="font-size:14.5px"><span class="muted" style="font:600 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;margin-right:8px">Out today</span>${r.data.map(x =>
-        `<a href="#calendar" title="${esc(x.title || "")}">${esc(x.who || "Someone")}</a>${x.out_kind && x.out_kind !== "Out" ? ` <span class="muted">(${esc(x.out_kind.toLowerCase())})</span>` : ""}`).join(` <span class="muted">·</span> `)}</div>`); });
+      hd.insertAdjacentHTML("afterend", `<div id="outToday" style="font-size:14.5px"><span class="muted" style="font:600 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;margin-right:8px">Out today</span>${Object.values(r.data.reduce((o, x) => { const k = x.who || "Someone"; (o[k] = o[k] || { who: k, kinds: [], titles: [] }).kinds.push(x.out_kind); o[k].titles.push(x.title || ""); return o; }, {})).map(p => { const ks = p.kinds.includes("Out") ? [] : p.kinds.map(k => (k || "").toLowerCase());
+        return `<a href="#calendar" title="${esc(p.titles.join(" · "))}">${esc(p.who)}</a>${ks.length ? ` <span class="muted">(${esc(ks.join(", "))})</span>` : ""}`; }).join(` <span class="muted">·</span> `)}</div>`); });
     document.getElementById("tAddT")?.addEventListener("click", async () => { const row = await askNewTask("New task"); if (!row) return;
       const { error } = await sb.from("tasks").insert(row); if (error) return toast("Couldn't add it: " + error.message); toast("Task added"); forYouView(); });
     wireTasks(m, tasks, () => forYouView());
