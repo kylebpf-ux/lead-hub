@@ -344,7 +344,7 @@
       $vt.hidden = false;
       const list = [...views].sort((a, b) => (a.seed_key ? 0 : 1) - (b.seed_key ? 0 : 1) || (a.position ?? 999) - (b.position ?? 999) || a.name.localeCompare(b.name));
       $vt.innerHTML = [`<button class="sh-vt" role="tab" data-vt="" aria-selected="${!viewId}">${esc(cfg.allLabel || "Default")}</button>`,
-        ...list.map(v => `<button class="sh-vt" role="tab" data-vt="${esc(v.id)}" aria-selected="${v.id === viewId}" title="${esc(v.name)}${v.shared ? (v.seed_key ? " (team view)" : " (shared" + (v.mine ? "" : " by " + (v.ownerName || "a teammate")) + ")") : " (only you)"}">${esc(v.name)}</button>`),
+        ...list.map(v => `<button class="sh-vt" role="tab" data-vt="${esc(v.id)}" aria-selected="${v.id === viewId}" title="${esc(v.name)}${v.shared ? (v.seed_key ? " (team view)" : " (shared" + (v.mine ? "" : " by " + esc(v.ownerName || "a teammate")) + ")") : " (only you)"}">${esc(v.name)}</button>`),
         `<button class="sh-vt add" data-vadd title="Save the current filters and columns as a new view">+ view</button>`].join("");
       $vt.querySelectorAll("[data-vt]").forEach(b => b.onclick = () => useView(b.dataset.vt));
       $vt.querySelector("[data-vadd]").onclick = e => pop(e.target, `<h4>Save as a new view</h4><div class="pane"><input type="text" data-n placeholder="Name, e.g. Agency to vet"><label class="chk"><input type="checkbox" data-sh checked> Share it with the team</label><button class="btn sm primary" data-a="new">Save view</button></div>`, p => {
