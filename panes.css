@@ -39,3 +39,4 @@
 .wpseg a+a{border-left:1px solid var(--line)}.wpseg a[aria-current]{background:var(--accent-soft);color:var(--accent)}
 @media (max-width:1250px){.wp3{grid-template-columns:minmax(210px,250px) minmax(0,1fr)}.wpr{grid-column:2;position:static;max-height:none}}
 @media (max-width:860px){.wp3{grid-template-columns:minmax(0,1fr)}.wpr{grid-column:auto}.wpl{position:static;max-height:38vh}}
+.wpflag.ai,.wpord.ai{box-shadow:inset 0 0 0 2px var(--ai-line);border-radius:6px}

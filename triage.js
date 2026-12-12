@@ -1,0 +1,372 @@
+// BPF Hub Qualify triage queue (v7.97, Sat 12 Dec 2026; docs/pro-crm-study.html item 8 and Area 7, the Linear / Intercom
+// triage pattern). Prospecting › Qualify opens on this queue; the spreadsheet stays one click away as "Table".
+//   HubTriage.init(bridge)   the bridge from index.html (hubBridge())
+//   HubTriage.view(listId)   draw the queue (#vetting, #vetting/<list id>; ?view=queue)
+// Three panes: the queue on the left (every researched author waiting for a yes or no, in the Table's work-queue order:
+// consults coming up first, then what needs a person, closest to done first, then what Claude is working on, greyed; the count
+// is the backlog), the author in the middle (flags, the Gatekeeper, Claude's Clear / Look closer, the program, the decision,
+// what research found with where each fact came from), the evidence on the right (ranks with who read them and when, the
+// screenshot, series candidates and books, author details, pen names, trad evidence).
+// The rules of the Qualify step (.claude/skills/qualify-leads/SKILL.md) hold here as in the Table:
+//   - No ranks, no program: with no paid Kindle rank on file, Claude's catalog guess is not offered as the program and Approve
+//     stays off until real ranks come in (Check Amazon ranks, Upload screenshots, Add ranks) or a person picks the program.
+//   - A person decides; nothing is approved by itself. A program that differs from Claude's needs a reason (askReason).
+//   - The Gatekeeper (qualify_row_gate) is checked for each author; Blocked asks before approving (it stays out of outreach),
+//     and if the check can't run, Approve stays off.
+//   - Rows Claude is working on (reading screenshots, checking Amazon, in line) can't be decided until it finishes.
+// Keys (keys.js; never while typing): A Approve · P then 1-3, or 1-3, Change program · X Disqualify · S Skip (to the end of the
+// queue, undecided) · → or J Next · ← or K Previous · R Add ranks.
+(function(){
+  "use strict";
+  let B = null;
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const FACTS = ["publishing_type", "publisher", "best_series", "book_count", "series_count", "email", "website", "website_contact_page", "facebook", "instagram", "amazon_author_page", "pen_names", "newsletter_signup", "socials_searched", "rank_notes"];
+  const Q_WORKING = ["Reading screenshots", "Claude is checking", "In line for Amazon"];
+  const NS_TIP = { "Needs ranks": "No real Amazon ranks yet: Check Amazon ranks (Claude reads them, slowly), Upload screenshots of their All Books page, or Add ranks yourself.",
+    "In line for Amazon": "Waiting for Claude's Amazon check.", "Claude is checking": "Claude is reading this author's Amazon pages now, one about every 5 minutes.",
+    "Needs a program": "Ranks are on file. Pick the program, then Approve.", "Check, then approve": "A program is set (Claude's suggestion or a person's pick). Check it, then Approve or Disqualify.",
+    "Maybe trad: check": "Research found a traditional publisher. Disqualify (Traditional), or change Trad or indie to Indie or Hybrid and it moves on to ranks.",
+    "Not sure who this is": "Research couldn't tell who this is. Look yourself, or Disqualify.", "Amazon check paused": "Amazon showed a robot check, so Claude stopped. Kyle resumes it.",
+    "Reading screenshots": "Claude is reading the uploaded screenshots.", "No Amazon page found": "Claude found no Amazon author page. Add ranks by hand, or Disqualify.",
+    "Screenshot failed": "A screenshot couldn't be read. Read screenshots again, upload a clearer one, or Add ranks." };
+  const seqOn = () => { try { return localStorage.getItem("bpf-qualify-startseq") !== "0"; } catch { return true; } };
+  const seqSet = v => { try { localStorage.setItem("bpf-qualify-startseq", v ? "1" : "0"); } catch {} };
+  const n0 = v => v == null ? "" : Number(v).toLocaleString();
+
+  // ---------- the queue's data (the same rows and order as the Table) ----------
+  async function loadQueue(listId){
+    const sb = B.sb;
+    const { data: batches, error } = await sb.from("research_batches").select("id,name,purpose").or("purpose.is.null,purpose.neq.Blind test");
+    if (error) throw error;
+    const bn = Object.fromEntries((batches || []).map(x => [x.id, x]));
+    const all = Object.keys(bn).length ? await B.fetchAll(() => sb.from("research_rows").select("*").in("batch", Object.keys(bn)).neq("research_status", "Not researched").is("lead", null).eq("decision", "Waiting").order("row_number")) : [];
+    const lists = {}; all.forEach(r => lists[r.batch] = (lists[r.batch] || 0) + 1);
+    const rows = all.filter(r => !listId || r.batch === listId), ids = rows.map(r => r.id);
+    const NS = {}, CL = {}, RK = {}, NL = {}, QC = {};
+    if (ids.length) {
+      const [ns, cl, nl, bks] = await Promise.all([
+        B.fetchAllIn(ids, p => sb.from("qualify_status").select("*").in("research_row", p)),
+        B.aiOn("qualify_clear") ? B.fetchAllIn(ids, p => sb.from("qualify_clear").select("research_row,clear_status,flags,deciding_rank,deciding_title,rank_confidence,near_cut,margin,gate_why,screenshot_path").in("research_row", p)) : [],
+        B.fetchAllIn(ids, p => sb.from("newsletter_signups").select("research_row,status,signup_url,note").in("research_row", p)),
+        B.fetchAllIn(ids, p => sb.from("books").select("id,research_row,title,kindle_price").in("research_row", p))]);
+      ns.forEach(x => NS[x.research_row] = x); cl.forEach(x => CL[x.research_row] = x); nl.forEach(x => NL[x.research_row] = x);
+      const rks = bks.length ? (await B.fetchAllIn(bks.map(x => x.id), p => sb.from("book_ranks").select("book,kindle_rank,top_category,top_category_rank,seen_on,seen_by,source,source_url").in("book", p).order("seen_on", { ascending: false })))
+        .sort((a, b) => String(b.seen_on || "").localeCompare(String(a.seen_on || ""))) : [];
+      const bk = Object.fromEntries(bks.map(x => [x.id, x])), seen = new Set();
+      rks.forEach(k => { if (seen.has(k.book)) return; seen.add(k.book); const b = bk[k.book]; if (!b) return;
+        (RK[b.research_row] = RK[b.research_row] || []).push({ title: b.title, rank: k.kindle_rank, on: k.seen_on, by: k.seen_by, cat: k.top_category, catRank: k.top_category_rank, url: k.source_url,
+          shot: /^Screenshot uploaded by/.test(k.source || ""), chrome: /^Read from Amazon in .*Chrome by Claude/.test(k.source || ""), free: b.kindle_price != null && Number(b.kindle_price) === 0 }); });
+      Object.values(RK).forEach(l => l.sort((a, b) => a.rank - b.rank));
+      const ls = [...new Set(rows.map(r => r.src_lead).filter(Boolean))];
+      if (ls.length) (await B.fetchAllIn(ls, p => sb.from("calls").select("lead,starts_at,status").in("lead", p).gte("starts_at", new Date().toISOString()))).filter(c => !/^Canceled/.test(c.status || ""))
+        .forEach(c => { if (!QC[c.lead] || c.starts_at < QC[c.lead]) QC[c.lead] = c.starts_at; });
+    }
+    return { bn, lists, total: all.length, rows, NS, CL, RK, NL, QC };
+  }
+
+  async function view(listId){
+    const sb = B.sb, S = B.S, main = document.getElementById("main"), at = location.hash;
+    await Promise.all([B.teamNames(), B.loadBadMail()]);
+    const Q = await loadQueue(listId);
+    if (location.hash !== at) return;
+    const { bn, NS, CL, RK, NL, QC } = Q, E = B.canEdit();
+    const ns = r => (NS[r.id] || {}).next_step || "";
+    const clView = () => B.aiView("qualify_clear"), clOf = r => clView().hide ? null : CL[r.id] || null;
+    const bestRank = r => (RK[r.id] || []).find(x => !x.free) || null;
+    const consult = r => r.src_lead ? QC[r.src_lead] || null : null;
+    const stage = r => { const st = ns(r);
+      if (st === "Check, then approve") return clOf(r)?.clear_status === "Look closer" ? 1 : 2;
+      if (st === "Needs a program") return 3;
+      if (["Needs ranks", "Screenshot failed", "No Amazon page found", "Amazon check paused"].includes(st)) return 4;
+      if (["Maybe trad: check", "Not sure who this is"].includes(st)) return 5;
+      if (Q_WORKING.includes(st)) return 9;
+      return 6; };
+    const order = r => { const c = consult(r), added = Date.parse((NS[r.id] || {}).added_to_qualify || r.updated_at || "") || 0;
+      return c && stage(r) !== 9 ? Date.parse(c) : 1e15 + stage(r) * 1e13 + added; };
+    const rows = Q.rows.slice().sort((a, b) => order(a) - order(b));
+    const skipped = new Set();
+    const queue = () => [...rows.filter(r => !skipped.has(r.id)), ...rows.filter(r => skipped.has(r.id))];
+    let curId = rows.some(r => r.id === S.v1Id) ? S.v1Id : rows[0]?.id || null, det = null, gate = {};
+    const working = r => Q_WORKING.includes(ns(r));
+    // The program on the row: a person's pick, or Claude's only when real paid ranks are on file ("no ranks, no program").
+    const programOf = r => r.program_confirmed || (bestRank(r) && r.research_status !== "Rank needed" ? (r.f || {}).tier_suggested || "" : "");
+    const progWhy = r => r.program_confirmed ? "your team's pick" : programOf(r) ? "Claude's suggestion from the ranks" : (r.f || {}).tier_suggested ? "none yet: no real Amazon ranks on file, so Claude's catalog guess isn't used" : "not picked yet";
+    const clearRows = () => rows.filter(r => clOf(r)?.clear_status === "Clear" && !r.lead && r.decision === "Waiting");
+    const viewSeg = () => `<span class="wpseg" role="group" aria-label="Show as"><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=queue" aria-current="page">Queue</a><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=table" data-qview="table">Table</a></span>`;
+    const head = () => `<div class="inline" style="gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0;font-size:22px">Qualify</h2>${viewSeg()}
+        <select id="tqPick" aria-label="List" style="padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)"><option value="">All lists (${Q.total})</option>${Object.keys(Q.lists).map(k => `<option value="${esc(k)}" ${k === listId ? "selected" : ""}>${esc(bn[k].name)} (${Q.lists[k]})</option>`).join("")}</select>
+        ${B.aiOn("qualify_in_chrome") ? `<a class="btn sm" href="#qualify-chrome">Qualify in Chrome</a>` : ""}
+        ${E && clearRows().length ? `<button class="btn sm" type="button" id="tqClear">Approve all Clear (${clearRows().length})</button>` : ""}
+        <span style="flex:1"></span>${E ? `<label class="sh-tog" title="Approving starts the author's program sequence: email 1 waits in Emails › To review"><input type="checkbox" id="tqSeq" ${seqOn() ? "checked" : ""}> Start their sequence on Approve</label>` : ""}</div>
+      <div id="tqBanner"></div>
+      <div class="wpkeys" aria-label="Keyboard shortcuts">Keys: ${E ? `<span><kbd>A</kbd> Approve</span><span><kbd>P</kbd> or <kbd>1</kbd>–<kbd>3</kbd> Change program</span><span><kbd>X</kbd> Disqualify</span>` : ""}<span><kbd>S</kbd> Skip</span><span><kbd>→</kbd> <kbd>J</kbd> Next</span><span><kbd>←</kbd> <kbd>K</kbd> Previous</span>${E ? `<span><kbd>R</kbd> Add ranks</span>` : ""}</div>`;
+
+    if (!rows.length) {
+      main.innerHTML = `<div class="view" style="gap:10px">${head()}<div class="panel">Nothing waiting to be qualified${listId && bn[listId] ? " in " + esc(bn[listId].name) : ""}. Authors arrive here when Research finishes.</div></div>`;
+      wireHead(); return;
+    }
+
+    // ---------- drawing ----------
+    function item(r){
+      const b = bestRank(r), c = consult(r), cl = clOf(r), p = programOf(r), st = ns(r);
+      return `<button type="button" class="wpi${working(r) ? " dim" : ""}" data-tq="${esc(r.id)}" ${r.id === curId ? 'aria-current="true"' : ""}>
+        <div class="t1"><b>${esc(r.name)}</b><span class="muted">${b ? "#" + n0(b.rank) : "no rank"}</span></div>
+        <div class="t2" title="${esc(NS_TIP[st] || "")}">${esc(st || r.research_status)}${skipped.has(r.id) ? " · skipped" : ""}</div>
+        <div class="t3">${p ? HubPill.html(p, "program", p) : ""}${cl ? `<span class="pill ${cl.clear_status === "Clear" ? "t-good" : "t-warn"}">${esc(cl.clear_status)}</span>` : ""}${c ? `<span class="pill t-info" title="Consult ${esc(B.fmtTime(c))}">Consult ${esc(B.fmtDate(B.etDate(c)).replace(/ \d{4}$/, ""))}</span>` : ""}</div></button>`;
+    }
+    function factRow(r, def){
+      const [k, label, type] = def, m = (r.ai || {})[k], v = m && B.aiView("lead_research").hide ? null : (r.f || {})[k];
+      const shown = v == null || v === "" ? `<span class="muted">—</span>` : (type === "url" || /^https?:\/\//.test(String(v))) ? `<a href="${B.escU(v)}" target="_blank" rel="noopener noreferrer" style="word-break:break-all">${esc(String(v).replace(/^https?:\/\/(www\.)?/, "").slice(0, 80))}</a>` : esc(Array.isArray(v) ? v.join(", ") : v);
+      const bad = k === "email" ? B.badMailTip(v) : k === "amazon_author_page" && B.isAmazonSearch(v) ? "Only an Amazon search, not their author page." : "";
+      const ai = m && B.aiView("lead_research").cls;
+      return `<tr><td>${esc(label)}</td><td data-tqf="${esc(k)}" style="${bad ? "box-shadow:inset 0 0 0 2px var(--bad);border-radius:4px;" : ai ? "box-shadow:inset 0 0 0 2px var(--ai-line);border-radius:4px;" : ""}">${shown}${bad ? `<br><small style="color:var(--bad)">${esc(bad)}</small>` : ""}${m ? `<br><small class="muted">From ${esc(m.by || "Claude")}${m.at ? ", " + esc(m.at) : ""}: ${esc(m.how || "no source given")}</small>` : ""}</td>
+        <td style="width:1%">${E && type !== "check" ? `<button type="button" class="btn sm" data-tqedit="${esc(k)}">Edit</button>` : ""}</td></tr>`;
+    }
+    function middle(r){
+      const f = r.f || {}, st = ns(r), cl = clOf(r), g = gate[r.id], p = programOf(r), q = queue(), i = q.findIndex(x => x.id === r.id);
+      const flags = [
+        working(r) ? [`Claude is working on this author (${st}). Decide once it finishes.`, ""] : null,
+        !bestRank(r) && !r.program_confirmed ? ["No real Amazon ranks on file, so there is no program yet. Check Amazon ranks, Upload screenshots or Add ranks; or pick the program yourself.", ""] : null,
+        r.research_status === "Can't tell who this is" ? ["Claude couldn't tell who this is.", "bad"] : null,
+        r.research_status === "Not a fit (trad)" ? ["Claude thinks this author is traditionally published. Check, then Disqualify (Traditional) or change Trad or indie.", ""] : null,
+        g?.err ? [`The Gatekeeper check didn't run: ${g.err}. Don't approve until it does.`, "bad"] : null,
+        g && !g.err && g.gate && g.gate !== "Clear" ? [`Gatekeeper: ${g.gate}${g.why ? " · " + g.why : ""}${g.gate === "Blocked" ? ". Approving adds them as Qualified, but the Gatekeeper keeps them out of every email and sequence." : ""}`, g.gate === "Blocked" ? "bad" : ""] : null,
+        r.src_lead ? ["Already a lead in the CRM: approving updates that lead.", ""] : null,
+        consult(r) ? [`Consult coming up: ${B.fmtTime(consult(r))}.`, ""] : null].filter(Boolean);
+      const canApprove = approveBlock(r) === "";
+      return `<div class="inline" style="gap:8px;flex-wrap:wrap;align-items:baseline"><h3>${esc(r.name)}</h3><span class="muted" style="font-size:13px">${i + 1} of ${q.length}</span></div>
+        <div class="muted" style="font-size:13.5px">${esc(bn[r.batch]?.name || "")} · row ${esc(r.row_number)}${r.genre ? " · " + esc(r.genre) : ""} · ${esc(r.research_status)}${st ? ` · <b title="${esc(NS_TIP[st] || "")}">${esc(st)}</b>` : ""}</div>
+        ${flags.map(([t, c]) => `<div class="wpflag ${c}">${esc(t)}</div>`).join("")}
+        ${cl ? `<div class="wpflag ${cl.clear_status === "Clear" ? "" : ""} ${clView().cls ? "ai" : ""}" style="${cl.clear_status === "Clear" ? "background:var(--ok-soft);border-left-color:var(--ok)" : ""}"><b>Claude: ${esc(cl.clear_status)}</b>${(cl.flags || []).length ? " · " + cl.flags.map(esc).join(" · ") : ""}${cl.deciding_rank ? `<br><span class="muted">Deciding rank #${n0(cl.deciding_rank)}${cl.deciding_title ? " · " + esc(cl.deciding_title) : ""} · read ${esc(cl.rank_confidence || "")}${cl.near_cut ? ` · within ${esc(cl.margin)}% of the #${n0(cl.near_cut)} cut-off` : ""}</span>` : ""}</div>` : ""}
+        ${(det?.sbs || []).length ? `<div class="muted" style="font-size:13px">${det.sbs.map(x => `Sent back ${esc(B.fmtTime(x.sent_at))}${x.sent_by ? " by " + esc(S.team[x.sent_by] || "") : ""}: ${esc(x.what_to_fix)}${x.resolved_at ? ` (Claude re-checked ${esc(B.fmtTime(x.resolved_at))})` : ""}`).join("<br>")}</div>` : ""}
+        ${r.note ? `<p style="margin:0;font-size:14px"><b>Claude's note:</b> ${esc(r.note)}</p>` : ""}
+        <section aria-label="Program"><div class="wph">Program · <span style="text-transform:none;letter-spacing:0">${esc(progWhy(r))}</span></div>
+          <div class="wpprog" role="group" aria-label="Program" style="margin-top:6px" data-tqprogs>${B.PROGRAMS.map((x, k) => `<button type="button" class="btn sm ${x === p ? "primary" : ""}" data-tqprog="${esc(x)}" ${E ? "" : "disabled"} aria-pressed="${x === p}">${esc(x)} <kbd>${k + 1}</kbd></button>`).join("")}</div>
+          ${f.tier_reason && programOf(r) ? `<p class="muted" style="margin:6px 0 0;font-size:13.5px"><b>Claude's reason:</b> ${esc(f.tier_reason)}${f.tier_alt ? ` (second choice ${esc(f.tier_alt)})` : ""}</p>` : ""}</section>
+        ${E ? `<div class="wpdecide" role="group" aria-label="Decide">
+          <button type="button" class="btn primary" data-tqa="approve" ${canApprove ? "" : "disabled"} title="${esc(approveBlock(r) || "Approve: into the CRM as Qualified with this program")}">Approve <kbd>A</kbd></button>
+          <button type="button" class="btn" data-tqa="program" title="Change the program">Change program <kbd>P</kbd></button>
+          <button type="button" class="btn" data-tqa="out" title="Disqualify, with a reason">Disqualify <kbd>X</kbd></button>
+          <button type="button" class="btn" data-tqa="skip" title="Leave them waiting and go on">Skip <kbd>S</kbd></button>
+          <span style="flex:1"></span>
+          <button type="button" class="btn sm" data-tqa="prev" ${i <= 0 ? "disabled" : ""}>← Previous</button><button type="button" class="btn sm" data-tqa="next" ${i >= q.length - 1 ? "disabled" : ""}>Next →</button></div>
+          ${!canApprove ? `<div class="muted" style="font-size:13px">${esc(approveBlock(r))}</div>` : ""}
+          <details><summary class="muted" style="font-size:13.5px;cursor:pointer">Vetting note, Send back</summary>
+            <textarea id="tqNote" rows="2" placeholder="Vetting note (optional; for Send back, say what Claude should check again)" style="width:100%;min-height:0;margin-top:6px">${esc(r.vetting_note || "")}</textarea>
+            <div class="inline" style="gap:6px;margin-top:6px"><button type="button" class="btn sm" data-tqa="note">Save the note</button><button type="button" class="btn sm" data-tqa="back">Send back to Claude</button></div></details>`
+          : `<div class="inline" style="gap:6px"><button type="button" class="btn sm" data-tqa="prev" ${i <= 0 ? "disabled" : ""}>← Previous</button><button type="button" class="btn sm" data-tqa="next" ${i >= q.length - 1 ? "disabled" : ""}>Next →</button></div>`}
+        <section aria-label="What research found"><div class="wph">What research found · each with where it came from</div>
+          <table class="wpfacts">${FACTS.map(k => B.R_FIELDS.find(x => x[0] === k)).filter(Boolean).map(d => factRow(r, d)).join("")}
+            ${NL[r.id] ? `<tr><td>Newsletter</td><td>${esc(NL[r.id].status)}${NL[r.id].signup_url ? ` · <a href="${B.escU(NL[r.id].signup_url)}" target="_blank" rel="noopener">sign-up page ↗</a>` : ""}${NL[r.id].note ? `<br><small class="muted">${esc(NL[r.id].note)}</small>` : ""}</td><td></td></tr>` : ""}</table>
+          <label class="inline" style="gap:6px;margin-top:6px;font-size:14px"><input type="checkbox" id="tqEmail" ${r.email_checked ? "checked" : ""} ${E ? "" : "disabled"}> I checked the email is really theirs</label></section>`;
+    }
+    function right(r){
+      if (!det) return `<p class="muted">Loading…</p>`;
+      const rk = RK[r.id] || [], am = (r.f || {}).amazon_author_page, st = ns(r), shot = clOf(r)?.screenshot_path || det.shot;
+      const canCheck = B.aiOn("amazon_checks") || B.aiOn("qualify_in_chrome");
+      return `<div class="wph">Kindle ranks</div>
+        ${rk.length ? rk.map(x => `<div class="wpord ${(x.shot && B.aiView("qualify_screenshots").cls) || (x.chrome && B.aiView("qualify_in_chrome").cls) ? "ai" : ""}"><b>#${n0(x.rank)}</b> ${esc(x.title)}${x.free ? ` <span class="muted">(free, not counted)</span>` : ""}
+            <div class="muted" style="font-size:12.5px">${esc(B.fmtDate(x.on))} · ${esc(x.by || "")}${x.shot ? "'s screenshot, read by Claude" : x.chrome ? "'s Chrome, read by Claude" : ""}${x.cat ? ` · #${n0(x.catRank)} in ${esc(x.cat)}` : ""}${x.url ? ` · <a href="${B.escU(x.url)}" target="_blank" rel="noopener">page</a>` : ""}</div></div>`).join("")
+          : `<p class="muted" style="margin:0">No ranks on file yet.</p>`}
+        <div class="inline" style="gap:6px;flex-wrap:wrap">${am ? `<a class="btn sm" href="${B.escU(am)}" target="_blank" rel="noopener">${B.isAmazonSearch(am) ? "Amazon search ↗" : "All Books on Amazon ↗"}</a>` : ""}${shot ? `<button type="button" class="btn sm" data-tqshot="${esc(shot)}">Screenshot ↗</button>` : ""}</div>
+        ${E ? `<div class="inline" style="gap:6px;flex-wrap:wrap">
+          ${st === "Needs ranks" ? `<button type="button" class="btn sm" data-tqr="check" ${canCheck ? "" : 'disabled title="Qualify: user\'s computer and Qualify: Chrome extension are switched off in Settings › AI add-ons"'}>Check Amazon ranks</button>` : ""}
+          ${B.aiOn("qualify_screenshots") ? `<button type="button" class="btn sm" data-tqr="upload">Upload screenshots</button>` : ""}
+          ${B.aiOn("qualify_screenshots") && (NS[r.id] || {}).screenshots_failed > 0 ? `<button type="button" class="btn sm" data-tqr="again">Read screenshots again</button>` : ""}
+          <button type="button" class="btn sm" data-tqr="add">Add ranks <kbd>R</kbd></button></div>` : ""}
+        ${(NS[r.id] || {}).screenshots_failed ? `<div class="wpflag bad">Screenshot not read: ${esc((NS[r.id] || {}).screenshot_errors || "")}</div>` : ""}
+        <div class="wph" style="margin-top:10px">Series candidates and books</div>${B.booksList(det.ser, det.bks)}
+        ${(det.tev || []).length ? `<div class="wph" style="margin-top:10px">Who publishes the books</div>${B.tradListHtml(det.tev)}` : ""}
+        ${(det.pens || []).length ? `<div class="wph" style="margin-top:10px">Pen names</div><div>${det.pens.map(p => `${esc(p.pen_name)}${p.source_url ? ` (<a href="${B.escU(p.source_url)}" target="_blank" rel="noopener noreferrer">source</a>)` : p.how ? ` (${esc(p.how)})` : ""}`).join(", ")}</div>` : ""}
+        <div class="wph" style="margin-top:10px">Author details</div>${B.detailList(det.adets || [])}`;
+    }
+    // Why Approve is off for this author ("" = it can be approved).
+    function approveBlock(r){
+      if (!E) return "Only the team can approve.";
+      if (working(r)) return "Claude is still working on this author.";
+      const g = gate[r.id];
+      if (!g) return "Checking the Gatekeeper…";
+      if (g.err) return "The Gatekeeper check didn't run, so Approve is off.";
+      if (!programOf(r)) return bestRank(r) || r.program_confirmed ? "Pick a program first." : "No real Amazon ranks yet: add ranks or a screenshot, or pick the program yourself.";
+      return "";
+    }
+    function draw(){
+      const r = rows.find(x => x.id === curId) || queue()[0]; curId = r?.id || null; S.v1Id = curId;
+      if (S.qSeen?.id !== curId) S.qSeen = { id: curId, at: Date.now() };
+      main.innerHTML = `<div class="view" style="gap:10px">${head()}
+        <div class="wp3 tq3"><section class="wpl" aria-label="Qualify queue"><div class="wplh">${rows.length} waiting${skipped.size ? ` · ${skipped.size} skipped` : ""}</div>${queue().map(item).join("")}</section>
+          <section class="wpm" aria-label="Author">${r ? middle(r) : ""}</section>
+          <aside class="wpr" aria-label="Ranks and evidence">${r ? right(r) : ""}</aside></div></div>`;
+      wireHead(); banner(); if (r) wire(r);
+    }
+    function wireHead(){
+      document.getElementById("tqPick")?.addEventListener("change", e => location.hash = "#vetting" + (e.target.value ? "/" + e.target.value : "") + "?view=queue");
+      document.getElementById("tqSeq")?.addEventListener("change", e => seqSet(e.target.checked));
+      main.querySelector('[data-qview="table"]')?.addEventListener("click", () => { try { localStorage.setItem("bpf-qualify-view", "table"); } catch {} });
+      document.getElementById("tqClear")?.addEventListener("click", async e => { e.target.disabled = true;   // a person's one click; never automatic
+        const err = await decide(clearRows(), "Approved", null, "Approve all Clear"); if (err) { B.toast(err); e.target.disabled = false; } });
+    }
+    // Who Claude is checking on Amazon now, and Cancel qualifying (the Table's banner, shorter)
+    async function banner(){
+      const el = document.getElementById("tqBanner"); if (!el) return;
+      const { data } = await sb.from("qualify_requests").select("id,research_row,status,research_rows(name)").in("status", ["Queued", "Checking"]).order("position");
+      const act = data || [], now = act.find(x => x.status === "Checking"), wait = act.filter(x => x.status === "Queued");
+      if (!act.length || !el.isConnected) { if (el.isConnected) el.innerHTML = ""; return; }
+      el.innerHTML = `<div class="hit Paused" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1"><b>Qualifying in progress.</b> ${now ? `Claude is checking <b>${esc(now.research_rows?.name || "an author")}</b>. ` : ""}${wait.length ? `${wait.length} more in line.` : "Nobody else in line."} <a href="#vetting${listId ? "/" + esc(listId) : ""}?view=table">Details on the Table</a></span>
+        ${E ? `<button class="btn sm" type="button" data-tqcancel>Cancel qualifying</button>` : ""}</div>`;
+      el.querySelector("[data-tqcancel]")?.addEventListener("click", async () => {
+        const { data: n, error } = await sb.rpc("qualify_cancel", { p_rows: act.map(x => x.research_row) });
+        if (error) return B.toast("Couldn't cancel: " + error.message);
+        B.toast(`Qualifying cancelled for ${n} author${n === 1 ? "" : "s"}.`); view(listId); });
+    }
+    async function loadDet(r){
+      det = null;
+      const [[ser, bks], ad, pn, sbk, tev, shots, g] = await Promise.all([B.loadBooks({ research_row: r.id }),
+        sb.from("author_details").select("*").eq("research_row", r.id).order("seq"),
+        sb.from("pen_names").select("pen_name,found_by,how,source_url").eq("research_row", r.id),
+        sb.from("research_send_backs").select("what_to_fix,sent_at,sent_by,resolved_at").eq("research_row", r.id).order("sent_at", { ascending: false }),
+        r.research_status === "Not a fit (trad)" ? sb.from("trad_evidence").select("*").eq("research_row", r.id) : Promise.resolve({ data: [] }),
+        sb.from("rank_screenshots").select("storage_path,uploaded_at").eq("research_row", r.id).neq("status", "Failed").order("uploaded_at", { ascending: false }).limit(1),
+        gate[r.id] ? Promise.resolve(null) : sb.rpc("qualify_row_gate", { p_row: r.id })]);
+      if (g) gate[r.id] = g.error ? { err: g.error.message } : (Array.isArray(g.data) ? g.data[0] : g.data) || { gate: "Clear" };
+      return { ser, bks, adets: ad.data || [], pens: pn.data || [], sbs: sbk.data || [], tev: tev.data || [], shot: shots.data?.[0]?.storage_path || null };
+    }
+    async function go(id){
+      if (!id) return; curId = id; det = null; draw();
+      const r = rows.find(x => x.id === id); if (!r) return;
+      const d = await loadDet(r).catch(e => ({ err: e?.message || String(e), ser: [], bks: [], adets: [] }));
+      if (curId !== id || !main.isConnected || location.hash !== at) return;
+      det = d; draw();
+      main.querySelector(`.wpi[data-tq="${String(id).replace(/["\\]/g, "")}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+    const step = k => { const q = queue(), i = q.findIndex(x => x.id === curId), j = i + k; if (j >= 0 && j < q.length) go(q[j].id); };
+    // A decided author leaves the queue; the next one shows (the one after it, or before it at the end).
+    const leave = ids => { const q = queue(), i = q.findIndex(x => x.id === curId);
+      for (let k = rows.length - 1; k >= 0; k--) if (ids.includes(rows[k].id)) rows.splice(k, 1);
+      const left = queue(); if (!left.length) return view(listId);
+      const nx = left[Math.min(Math.max(i, 0), left.length - 1)]; go(nx.id); };
+    // Approve / Disqualify through vet_research_rows (as the Table does): the database logs each decision; a changed program
+    // needs a reason; Approve can start the sequence; a short Undo.
+    async function decide(sel, d, reason, how){
+      const ids = sel.map(r => r.id); if (!ids.length) return "Nothing to change.";
+      const items = {}, seen = S.qSeen;
+      if (seen && ids.includes(seen.id)) items[seen.id] = { seconds: Math.round((Date.now() - seen.at) / 1000) };
+      const call = () => sb.rpc("vet_research_rows", { p_ids: ids, p_decision: d, p_reason: reason, p_meta: { how, items } });
+      let { data, error } = await call();
+      if (error && d === "Approved" && /^Pick why/.test(error.message)) {
+        const ch = sel.filter(r => r.program_confirmed && (r.f || {}).tier_suggested && r.program_confirmed !== r.f.tier_suggested);
+        const why = await B.askReason(ch.length === 1 ? ch[0] : null, ch.length === 1 ? ch[0].program_confirmed : null);
+        if (!why) return "Not approved.";
+        ch.forEach(r => items[r.id] = { ...(items[r.id] || {}), reason: why.reason, reason_text: why.text });
+        ({ data, error } = await call());
+      }
+      if (error) return `Couldn't save that decision: ${error.message}`;
+      const { data: fresh } = await sb.from("research_rows").select("id,lead").in("id", ids);
+      let msg = d === "Approved" ? (ids.length === 1 ? `Approved ${sel[0].name}: in the CRM as Qualified (${programOf(sel[0]) || "program set"}).` : `Qualified ${ids.length}: in the CRM as Qualified.`)
+        : `Disqualified ${ids.length === 1 ? sel[0].name : ids.length} (${reason}). In All leads as Disqualified, so they won't be researched again.`;
+      let seq = null;
+      if (d === "Approved" && seqOn() && B.canEdit()) {
+        const leadIds = [...new Set((fresh || []).map(f => f.lead).filter(Boolean))];
+        if (leadIds.length) { const { data: g, error: ge } = await sb.rpc("generate_outreach_drafts", { p_leads: leadIds.slice(0, 25), p_campaign: null });
+          if (ge) msg += ` Couldn't start their sequence: ${ge.message}`;
+          else { seq = g; msg += g.ready ? ` Sequence started: email 1 is waiting in Emails › To review.` : "";
+            if (g.problems) msg += ` ${g.problems} couldn't start (see Emails › Held back).`;
+            if (leadIds.length > 25) msg += ` Start the other ${leadIds.length - 25} from Emails.`; } }
+      }
+      const logged = data?.logged || [];
+      if (logged.length) B.toastUndo(msg, async () => {
+        if (seq?.batch) { const { data: ts } = await sb.from("touches").select("id").eq("batch", seq.batch).in("status", ["Draft requested", "Drafted", "Draft failed"]);
+          if (ts?.length) await sb.rpc("email_skip", { p_touches: ts.map(t => t.id), p_why: "Approval undone" }); }
+        const { error: ue } = await sb.rpc("qualify_decision_undo", { p_ids: logged });
+        if (ue) return B.toast("Couldn't undo: " + ue.message); B.toast("Undone: back in Qualify."); view(listId); }, 12000);
+      else B.toast(msg);
+      leave(ids);
+      return "";
+    }
+    const refreshRow = async r => { const { data: fr } = await sb.from("research_rows").select("*").eq("id", r.id).maybeSingle(); if (fr) Object.assign(r, fr);
+      if (B.aiOn("qualify_clear")) { const { data: c } = await sb.from("qualify_clear").select("research_row,clear_status,flags,deciding_rank,deciding_title,rank_confidence,near_cut,margin,gate_why,screenshot_path").eq("research_row", r.id).maybeSingle(); if (c) CL[r.id] = c; else delete CL[r.id]; }
+      const { data: n } = await sb.from("qualify_status").select("*").eq("research_row", r.id).maybeSingle(); if (n) NS[r.id] = n; };
+    const reloadRanks = async r => { const q2 = await loadQueue(listId).catch(() => null); if (q2) { Object.assign(RK, q2.RK); Object.assign(NS, q2.NS); Object.assign(CL, q2.CL); } await refreshRow(r); go(r.id); };
+    async function setProgram(r, P){
+      const cl = (r.f || {}).tier_suggested;
+      const why = cl && P !== cl ? await B.askReason(r, P) : null; if (cl && P !== cl && !why) return;
+      const { error } = await sb.rpc("qualify_set_program", { p_rows: [r.id], p_program: P, p_reason: why?.reason || null, p_reason_text: why?.text || null });
+      if (error) return B.toast("Couldn't save: " + error.message);
+      await refreshRow(r); B.toast("Program: " + P); draw();
+    }
+    const save = async (r, up) => {
+      const { data, error } = await sb.from("research_rows").update(up).eq("id", r.id).eq("version", r.version).select("*");
+      if (error) { B.toast("Couldn't save: " + error.message); return false; }
+      if (!data?.length) { await refreshRow(r); B.toast("This author changed just now (Claude may still be working on it). Showing the new version; make your change again."); draw(); return false; }
+      Object.assign(r, data[0]); return true; };
+    function wire(r){
+      main.querySelectorAll(".wpi[data-tq]").forEach(b => b.onclick = () => go(b.dataset.tq));
+      const A = k => main.querySelector(`[data-tqa="${k}"]`);
+      A("prev")?.addEventListener("click", () => step(-1)); A("next")?.addEventListener("click", () => step(1));
+      A("skip")?.addEventListener("click", () => { const q = queue(), i = q.findIndex(x => x.id === r.id); skipped.add(r.id);
+        const nx = queue().find((x, k) => k >= i && x.id !== r.id && !skipped.has(x.id)) || queue().find(x => x.id !== r.id) || r; B.toast(`Skipped ${r.name}: still waiting, at the end of the queue.`); go(nx.id); });
+      A("approve")?.addEventListener("click", async e => { if (approveBlock(r)) return B.toast(approveBlock(r));
+        const g = gate[r.id]; if (g?.gate === "Blocked" && !confirm(`The Gatekeeper has ${r.name} as Blocked${g.why ? " (" + g.why + ")" : ""}. Approve anyway? They go into the CRM as Qualified but are never emailed or put in a sequence.`)) return;
+        if (S.tqBusy) return; S.tqBusy = true; e.currentTarget.disabled = true;
+        try { const err = await decide([r], "Approved", null, "Triage Approve"); if (err) { B.toast(err); draw(); } } finally { S.tqBusy = false; } });
+      A("out")?.addEventListener("click", async () => { const why = await B.pickNotFit(r.name); if (!why || S.tqBusy) return; S.tqBusy = true;
+        try { const err = await decide([r], "Not a fit", why, "Triage Disqualify"); if (err) B.toast(err); } finally { S.tqBusy = false; } });
+      A("program")?.addEventListener("click", () => { const g = main.querySelector("[data-tqprogs]"); g?.scrollIntoView({ block: "center" }); g?.querySelector("button")?.focus(); B.toast("Pick the program: click it, or press 1, 2 or 3."); });
+      main.querySelectorAll("[data-tqprog]").forEach(b => b.onclick = () => setProgram(r, b.dataset.tqprog));
+      A("note")?.addEventListener("click", async () => { const v = document.getElementById("tqNote").value.trim(); if (await save(r, { vetting_note: v || null })) B.toast("Note saved"); });
+      A("back")?.addEventListener("click", async () => { const v = document.getElementById("tqNote").value.trim();
+        if (!v) { B.toast("Write what Claude should check again in the note box first."); return document.getElementById("tqNote").focus(); }
+        const { error } = await sb.rpc("send_back_research", { p_id: r.id, p_what: v });
+        if (error) return B.toast("Couldn't send it back: " + error.message);
+        B.toast(`Sent ${r.name} back to Claude. They come back here once re-checked.`); leave([r.id]); });
+      document.getElementById("tqEmail")?.addEventListener("change", async e => { if (await save(r, { email_checked: e.target.checked })) B.toast(e.target.checked ? "Email marked checked" : "Email unmarked"); });
+      main.querySelectorAll("[data-tqedit]").forEach(b => b.onclick = () => {
+        const k = b.dataset.tqedit, td = main.querySelector(`[data-tqf="${k}"]`), cur = (r.f || {})[k];
+        const def = B.R_FIELDS.find(x => x[0] === k), o = def?.[3]?.options;
+        td.innerHTML = `<form class="inline" style="gap:6px">${o ? `<select name="v">${B.opts(o, cur ?? "", "—")}</select>` : `<input name="v" value="${esc(Array.isArray(cur) ? cur.join(", ") : cur ?? "")}" style="min-width:200px;flex:1">`}<button class="btn sm primary">Save</button><button type="button" class="btn sm" data-x>Cancel</button></form>`;
+        const fm = td.querySelector("form"); fm.v.focus(); fm.querySelector("[data-x]").onclick = () => draw();
+        fm.onsubmit = async e => { e.preventDefault(); const v = fm.v.value.trim(), nf = { ...(r.f || {}) }, nai = { ...(r.ai || {}) };
+          if (v === "") delete nf[k]; else nf[k] = def?.[2] === "number" ? Number(v) : v;
+          delete nai[k];   // typed by a person: no longer Claude's
+          const up = { f: nf, ai: nai };
+          // a person changing Trad or indie to Indie or Hybrid on a "Maybe trad" row moves it on to ranks (as the Table does)
+          if (k === "publishing_type" && r.research_status === "Not a fit (trad)" && ["Indie", "Hybrid", "Small press"].includes(v)) up.research_status = "Researched";
+          if (await save(r, up)) { await refreshRow(r); B.toast("Saved"); draw(); } };
+      });
+      main.querySelector("[data-tqshot]")?.addEventListener("click", async e => { const w = window.open("", "_blank");
+        const { data, error } = await sb.storage.from("rank-screenshots").createSignedUrl(e.currentTarget.dataset.tqshot, 300);
+        if (error || !data?.signedUrl) { w?.close(); return B.toast("Couldn't open the screenshot: " + (error?.message || "no link")); }
+        if (w) w.location = data.signedUrl; else window.open(data.signedUrl, "_blank"); });
+      const R = k => main.querySelector(`[data-tqr="${k}"]`);
+      R("check")?.addEventListener("click", async () => { const { data, error } = await sb.rpc("request_qualify", { p_rows: [r.id] });
+        if (error) return B.toast("Couldn't start Qualify: " + error.message);
+        B.toast(data?.queued ? `Qualifying started for ${r.name}: Claude reads the ranks, about one Amazon page every 5 minutes.` : data?.already_queued ? "Already in line." : "Nothing to queue."); await refreshRow(r); draw(); banner(); });
+      R("upload")?.addEventListener("click", () => B.uploadShots([r], () => reloadRanks(r)));
+      R("again")?.addEventListener("click", async () => { const { data, error } = await sb.rpc("rank_screenshots_read_again", { p_rows: [r.id] });
+        if (error) return B.toast("Couldn't put them back in line: " + error.message);
+        B.toast(data?.screenshots ? `${data.screenshots} screenshot${data.screenshots === 1 ? "" : "s"} back in line to be read.` : "Nothing to read again."); await refreshRow(r); draw(); });
+      R("add")?.addEventListener("click", () => B.typeRanks(r, () => reloadRanks(r)));
+      // keys
+      const pick = n => () => { if (!E) return false; const P = B.PROGRAMS[n]; if (!P) return false; setProgram(r, P); };
+      HubKeys.bind(main.querySelector(".tq3"), {
+        ArrowRight: () => step(1), j: () => step(1), ArrowDown: () => step(1), ArrowLeft: () => step(-1), k: () => step(-1), ArrowUp: () => step(-1),
+        a: () => { const b = A("approve"); if (!b) return false; if (b.disabled) B.toast(approveBlock(r)); else b.click(); },
+        p: () => { const b = A("program"); if (!b) return false; b.click(); }, 1: pick(0), 2: pick(1), 3: pick(2),
+        x: () => { const b = A("out"); if (!b) return false; b.click(); }, s: () => { const b = A("skip"); if (!b) return false; b.click(); },
+        r: () => { const b = R("add"); if (!b) return false; b.click(); } });
+    }
+    // Live: Claude's saves show up as they happen (ranks, programs, decisions made elsewhere).
+    S.tqChan?.unsubscribe();
+    S.tqChan = sb.channel("triage").on("postgres_changes", { event: "*", schema: "public", table: "research_rows" }, p => {
+      if (!main.isConnected || !main.querySelector(".tq3")) return S.tqChan?.unsubscribe();
+      const row = p.new || {}, i = rows.findIndex(x => x.id === row.id); if (i < 0) return;
+      const r = rows[i]; if ((row.version ?? 0) >= (r.version ?? 0)) Object.assign(r, row);
+      if (r.lead || r.decision !== "Waiting") { rows.splice(i, 1); if (r.id === curId) { const nx = queue()[Math.min(i, queue().length - 1)]; return nx ? go(nx.id) : view(listId); } }
+      if (HubKeys.typing(document.activeElement) || document.getElementById("dlg")) return;   // never redraw under someone typing
+      if (r.id === curId) refreshRow(r).then(() => go(r.id)); else draw();
+    }).subscribe();
+    await go(curId);
+  }
+
+  window.HubTriage = { init(b){ B = b; }, view };
+})();
