@@ -225,25 +225,34 @@
   }
 
   // ---------- the Next step box (study item 1) ----------
-  function nextStep(L, d, deal, E){
-    const S = B.S, open = (d.tasks || []).filter(B.taskOpen).sort((a, b) => String(B.taskDueKey(a)).localeCompare(String(B.taskDueKey(b))));
-    const t = open[0], now = Date.now();
-    const calls = (d.calls || []).filter(c => c.starts_at && new Date(c.starts_at) > now && (!c.status || c.status === "Scheduled")).map(c => ({ at: c.starts_at, what: c.call_type || "Consult" }));
-    const cal = (d.cal || []).filter(i => i.calendly_events?.start_at && new Date(i.calendly_events.start_at) > now && i.status !== "canceled" && i.calendly_events.status !== "canceled" && !i.rescheduled && !i.call)
+  // What happens next for a lead, worked out from its rows (one place; the record page and the Pipeline board's cards both use
+  // it, study items 1 and 2): the next open task (soonest due first), the next consult still to come (a booked call or a Calendly
+  // booking), and whether to warn that nothing is planned (an open opportunity or a lead in the outreach path, not merged, not
+  // Blocked by the Gatekeeper). src = { tasks: task_board rows, calls: calls rows, cal: calendly_invitees rows with calendly_events }.
+  function nextStepOf(L, src, deal){
+    const open = (src.tasks || []).filter(B.taskOpen).sort((a, b) => String(B.taskDueKey(a)).localeCompare(String(B.taskDueKey(b))));
+    const t = open[0] || null, now = Date.now();
+    const calls = (src.calls || []).filter(c => c.starts_at && new Date(c.starts_at) > now && (!c.status || c.status === "Scheduled" || c.status === "Rescheduled")).map(c => ({ at: c.starts_at, what: c.call_type || "Consult" }));
+    const cal = (src.cal || []).filter(i => i.calendly_events?.start_at && new Date(i.calendly_events.start_at) > now && i.status !== "canceled" && i.calendly_events.status !== "canceled" && !i.rescheduled && !i.call)
       .map(i => ({ at: i.calendly_events.start_at, what: i.calendly_events.name || "Calendly meeting" }));
-    const consult = [...calls, ...cal].sort((a, b) => new Date(a.at) - new Date(b.at))[0];
-    const active = (deal && ["In progress", "Stalled"].includes(deal.status)) || ["qualified", "emailed", "in_conversation"].includes(L.status);
-    const warn = !t && !consult && active && !L.merged_into && L.gate !== "Blocked";
-    let due = "", late = false;
+    const consult = [...calls, ...cal].sort((a, b) => new Date(a.at) - new Date(b.at))[0] || null;
+    const active = (deal && ["In progress", "Stalled"].includes(deal.status)) || ["qualified", "emailed", "in_conversation"].includes(L?.status);
+    const warn = !t && !consult && !!active && !L?.merged_into && L?.gate !== "Blocked";
+    let due = "", late = false, dueShort = "";
     if (t) { const key = B.taskDueKey(t); late = t.status === "Overdue" || (key !== "9999" && new Date(key) < now);
-      due = t.due_at ? B.fmtET(t.due_at) : t.due_date ? dateOnly(t.due_date) : "no due date"; }
+      due = t.due_at ? B.fmtET(t.due_at) : t.due_date ? dateOnly(t.due_date) : "no due date";
+      dueShort = t.due_at ? dateOnly(B.etDate ? B.etDate(t.due_at) : t.due_at) : t.due_date ? dateOnly(t.due_date) : ""; }
+    return { task: t, more: Math.max(0, open.length - 1), consult, warn, late, due, dueShort };
+  }
+  function nextStep(L, d, deal, E){
+    const S = B.S, ns = nextStepOf(L, d, deal), t = ns.task, consult = ns.consult, warn = ns.warn, late = ns.late, due = ns.due;
     return `<section class="rnext${warn ? " none" : ""}" aria-label="Next step"><div class="rnh">Next step</div><div class="rnb">
-      ${t ? `<div><b>${esc(t.description)}</b></div><div class="muted" style="font-size:13.5px"><span class="${late ? "rlate" : ""}">${late ? "Overdue · " : "Due "}${esc(due)}</span> · ${esc(t.assigned_to ? S.team[t.assigned_to] || "someone" : "team queue")}${open.length > 1 ? ` · <a href="#" data-go="deal">${open.length - 1} more open</a>` : ""}</div>`
+      ${t ? `<div><b>${esc(t.description)}</b></div><div class="muted" style="font-size:13.5px"><span class="${late ? "rlate" : ""}">${late ? "Overdue · " : "Due "}${esc(due)}</span> · ${esc(t.assigned_to ? S.team[t.assigned_to] || "someone" : "team queue")}${ns.more ? ` · <a href="#" data-go="deal">${ns.more} more open</a>` : ""}</div>`
         : `<div>${warn ? "<b>No next step.</b> Nothing is planned for this lead, so it could go quiet. Add a task." : `<span class="muted">Nothing planned.</span>`}</div>`}
       ${consult ? `<div style="font-size:13.5px;margin-top:4px">Next consult: <b>${esc(B.fmtET(consult.at))}</b> <span class="muted">· ${esc(consult.what)}</span></div>` : ""}</div>
       ${E ? `<button class="btn sm${t ? "" : " primary"}" type="button" data-addnext>${t ? "+ Task" : "Add a next step"}</button>` : ""}</section>`;
   }
   function wireNextStep(main, L, deal){ main.querySelector("[data-addnext]")?.addEventListener("click", () => addTask(L, deal)); }
 
-  window.HubRecord = { init(b){ B = b; }, page, refresh, showing };
+  window.HubRecord = { init(b){ B = b; }, page, refresh, showing, nextStepOf };
 })();
