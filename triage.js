@@ -9,7 +9,8 @@
 // screenshot, series candidates and books, author details, pen names, trad evidence).
 // The rules of the Qualify step (.claude/skills/qualify-leads/SKILL.md) hold here as in the Table:
 //   - No ranks, no program: with no paid Kindle rank on file, Claude's catalog guess is not offered as the program and Approve
-//     stays off until real ranks come in (Check Amazon ranks, Upload screenshots, Add ranks) or a person picks the program.
+//     stays off until real ranks come in (Upload screenshots, read by the screenshot job, or Add ranks typed by a person) or a
+//     person picks the program. Claude no longer opens Amazon itself (removed v7.98, migration 0388; Kyle, Sat 12 Dec 2026).
 //   - A person decides; nothing is approved by itself. A program that differs from Claude's needs a reason (askReason).
 //   - The Gatekeeper (qualify_row_gate) is checked for each author; Blocked asks before approving (it stays out of outreach),
 //     and if the check can't run, Approve stays off.
@@ -22,8 +23,8 @@
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const FACTS = ["publishing_type", "publisher", "best_series", "book_count", "series_count", "email", "website", "website_contact_page", "facebook", "instagram", "amazon_author_page", "pen_names", "newsletter_signup", "socials_searched", "rank_notes"];
   const Q_WORKING = ["Reading screenshots", "Claude is checking", "In line for Amazon"];
-  const NS_TIP = { "Needs ranks": "No real Amazon ranks yet: Check Amazon ranks (Claude reads them, slowly), Upload screenshots of their All Books page, or Add ranks yourself.",
-    "In line for Amazon": "Waiting for Claude's Amazon check.", "Claude is checking": "Claude is reading this author's Amazon pages now, one about every 5 minutes.",
+  const NS_TIP = { "Needs ranks": "No real Amazon ranks yet: Upload screenshots of their All Books and book pages (Claude reads the screenshots), or Add ranks yourself.",
+    "In line for Amazon": "Was waiting for Claude's Amazon check, which was removed: upload screenshots or add ranks.", "Claude is checking": "Was in Claude's Amazon check, which was removed: upload screenshots or add ranks.",
     "Needs a program": "Ranks are on file. Pick the program, then Approve.", "Check, then approve": "A program is set (Claude's suggestion or a person's pick). Check it, then Approve or Disqualify.",
     "Maybe trad: check": "Research found a traditional publisher. Disqualify (Traditional), or change Trad or indie to Indie or Hybrid and it moves on to ranks.",
     "Not sure who this is": "Research couldn't tell who this is. Look yourself, or Disqualify.", "Amazon check paused": "Amazon showed a robot check, so Claude stopped. Kyle resumes it.",
@@ -95,10 +96,8 @@
     const viewSeg = () => `<span class="wpseg" role="group" aria-label="Show as"><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=queue" aria-current="page">Queue</a><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=table" data-qview="table">Table</a></span>`;
     const head = () => `<div class="inline" style="gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0;font-size:22px">Qualify</h2>${viewSeg()}
         <select id="tqPick" aria-label="List" style="padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)"><option value="">All lists (${Q.total})</option>${Object.keys(Q.lists).map(k => `<option value="${esc(k)}" ${k === listId ? "selected" : ""}>${esc(bn[k].name)} (${Q.lists[k]})</option>`).join("")}</select>
-        ${B.aiOn("qualify_in_chrome") ? `<a class="btn sm" href="#qualify-chrome">Qualify in Chrome</a>` : ""}
         ${E && clearRows().length ? `<button class="btn sm" type="button" id="tqClear">Approve all Clear (${clearRows().length})</button>` : ""}
         <span style="flex:1"></span>${E ? `<label class="sh-tog" title="Approving starts the author's program sequence: email 1 waits in Emails › To review"><input type="checkbox" id="tqSeq" ${seqOn() ? "checked" : ""}> Start their sequence on Approve</label>` : ""}</div>
-      <div id="tqBanner"></div>
       <div class="wpkeys" aria-label="Keyboard shortcuts">Keys: ${E ? `<span><kbd>A</kbd> Approve</span><span><kbd>P</kbd> or <kbd>1</kbd>–<kbd>3</kbd> Change program</span><span><kbd>X</kbd> Disqualify</span>` : ""}<span><kbd>S</kbd> Skip</span><span><kbd>→</kbd> <kbd>J</kbd> Next</span><span><kbd>←</kbd> <kbd>K</kbd> Previous</span>${E ? `<span><kbd>R</kbd> Add ranks</span>` : ""}</div>`;
 
     if (!rows.length) {
@@ -126,7 +125,7 @@
       const f = r.f || {}, st = ns(r), cl = clOf(r), g = gate[r.id], p = programOf(r), q = queue(), i = q.findIndex(x => x.id === r.id);
       const flags = [
         working(r) ? [`Claude is working on this author (${st}). Decide once it finishes.`, ""] : null,
-        !bestRank(r) && !r.program_confirmed ? ["No real Amazon ranks on file, so there is no program yet. Check Amazon ranks, Upload screenshots or Add ranks; or pick the program yourself.", ""] : null,
+        !bestRank(r) && !r.program_confirmed ? ["No real Amazon ranks on file, so there is no program yet. Upload screenshots of their Amazon pages or Add ranks; or pick the program yourself.", ""] : null,
         r.research_status === "Can't tell who this is" ? ["Claude couldn't tell who this is.", "bad"] : null,
         r.research_status === "Not a fit (trad)" ? ["Claude thinks this author is traditionally published. Check, then Disqualify (Traditional) or change Trad or indie.", ""] : null,
         g?.err ? [`The Gatekeeper check didn't run: ${g.err}. Don't approve until it does.`, "bad"] : null,
@@ -163,15 +162,13 @@
     function right(r){
       if (!det) return `<p class="muted">Loading…</p>`;
       const rk = RK[r.id] || [], am = (r.f || {}).amazon_author_page, st = ns(r), shot = clOf(r)?.screenshot_path || det.shot;
-      const canCheck = B.aiOn("amazon_checks") || B.aiOn("qualify_in_chrome");
       return `<div class="wph">Kindle ranks</div>
-        ${rk.length ? rk.map(x => `<div class="wpord ${(x.shot && B.aiView("qualify_screenshots").cls) || (x.chrome && B.aiView("qualify_in_chrome").cls) ? "ai" : ""}"><b>#${n0(x.rank)}</b> ${esc(x.title)}${x.free ? ` <span class="muted">(free, not counted)</span>` : ""}
+        ${rk.length ? rk.map(x => `<div class="wpord ${(x.shot && B.aiView("qualify_screenshots").cls) || (x.chrome && B.aiView().cls) ? "ai" : ""}"><b>#${n0(x.rank)}</b> ${esc(x.title)}${x.free ? ` <span class="muted">(free, not counted)</span>` : ""}
             <div class="muted" style="font-size:12.5px">${esc(B.fmtDate(x.on))} · ${esc(x.by || "")}${x.shot ? "'s screenshot, read by Claude" : x.chrome ? "'s Chrome, read by Claude" : ""}${x.cat ? ` · #${n0(x.catRank)} in ${esc(x.cat)}` : ""}${x.url ? ` · <a href="${B.escU(x.url)}" target="_blank" rel="noopener">page</a>` : ""}</div></div>`).join("")
           : `<p class="muted" style="margin:0">No ranks on file yet.</p>`}
         <div class="inline" style="gap:6px;flex-wrap:wrap">${am ? `<a class="btn sm" href="${B.escU(am)}" target="_blank" rel="noopener">${B.isAmazonSearch(am) ? "Amazon search ↗" : "All Books on Amazon ↗"}</a>` : ""}${shot ? `<button type="button" class="btn sm" data-tqshot="${esc(shot)}">Screenshot ↗</button>` : ""}</div>
         ${E ? `<div class="inline" style="gap:6px;flex-wrap:wrap">
-          ${st === "Needs ranks" ? `<button type="button" class="btn sm" data-tqr="check" ${canCheck ? "" : 'disabled title="Qualify: user\'s computer and Qualify: Chrome extension are switched off in Settings › AI add-ons"'}>Check Amazon ranks</button>` : ""}
-          ${B.aiOn("qualify_screenshots") ? `<button type="button" class="btn sm" data-tqr="upload">Upload screenshots</button>` : ""}
+          ${B.aiOn("qualify_screenshots") ? `<button type="button" class="btn sm${st === "Needs ranks" ? " primary" : ""}" data-tqr="upload" title="Drop, paste or choose screenshots of their All Books and book pages; Claude reads them">Upload screenshots</button>` : ""}
           ${B.aiOn("qualify_screenshots") && (NS[r.id] || {}).screenshots_failed > 0 ? `<button type="button" class="btn sm" data-tqr="again">Read screenshots again</button>` : ""}
           <button type="button" class="btn sm" data-tqr="add">Add ranks <kbd>R</kbd></button></div>` : ""}
         ${(NS[r.id] || {}).screenshots_failed ? `<div class="wpflag bad">Screenshot not read: ${esc((NS[r.id] || {}).screenshot_errors || "")}</div>` : ""}
@@ -197,7 +194,7 @@
         <div class="wp3 tq3"><section class="wpl" aria-label="Qualify queue"><div class="wplh">${rows.length} waiting${skipped.size ? ` · ${skipped.size} skipped` : ""}</div>${queue().map(item).join("")}</section>
           <section class="wpm" aria-label="Author">${r ? middle(r) : ""}</section>
           <aside class="wpr" aria-label="Ranks and evidence">${r ? right(r) : ""}</aside></div></div>`;
-      wireHead(); banner(); if (r) wire(r);
+      wireHead(); if (r) wire(r);
     }
     function wireHead(){
       document.getElementById("tqPick")?.addEventListener("change", e => location.hash = "#vetting" + (e.target.value ? "/" + e.target.value : "") + "?view=queue");
@@ -205,19 +202,6 @@
       main.querySelector('[data-qview="table"]')?.addEventListener("click", () => { try { localStorage.setItem("bpf-qualify-view", "table"); } catch {} });
       document.getElementById("tqClear")?.addEventListener("click", async e => { e.target.disabled = true;   // a person's one click; never automatic
         const err = await decide(clearRows(), "Approved", null, "Approve all Clear"); if (err) { B.toast(err); e.target.disabled = false; } });
-    }
-    // Who Claude is checking on Amazon now, and Cancel qualifying (the Table's banner, shorter)
-    async function banner(){
-      const el = document.getElementById("tqBanner"); if (!el) return;
-      const { data } = await sb.from("qualify_requests").select("id,research_row,status,research_rows(name)").in("status", ["Queued", "Checking"]).order("position");
-      const act = data || [], now = act.find(x => x.status === "Checking"), wait = act.filter(x => x.status === "Queued");
-      if (!act.length || !el.isConnected) { if (el.isConnected) el.innerHTML = ""; return; }
-      el.innerHTML = `<div class="hit Paused" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1"><b>Qualifying in progress.</b> ${now ? `Claude is checking <b>${esc(now.research_rows?.name || "an author")}</b>. ` : ""}${wait.length ? `${wait.length} more in line.` : "Nobody else in line."} <a href="#vetting${listId ? "/" + esc(listId) : ""}?view=table">Details on the Table</a></span>
-        ${E ? `<button class="btn sm" type="button" data-tqcancel>Cancel qualifying</button>` : ""}</div>`;
-      el.querySelector("[data-tqcancel]")?.addEventListener("click", async () => {
-        const { data: n, error } = await sb.rpc("qualify_cancel", { p_rows: act.map(x => x.research_row) });
-        if (error) return B.toast("Couldn't cancel: " + error.message);
-        B.toast(`Qualifying cancelled for ${n} author${n === 1 ? "" : "s"}.`); view(listId); });
     }
     async function loadDet(r){
       det = null;
@@ -338,9 +322,6 @@
         if (error || !data?.signedUrl) { w?.close(); return B.toast("Couldn't open the screenshot: " + (error?.message || "no link")); }
         if (w) w.location = data.signedUrl; else window.open(data.signedUrl, "_blank"); });
       const R = k => main.querySelector(`[data-tqr="${k}"]`);
-      R("check")?.addEventListener("click", async () => { const { data, error } = await sb.rpc("request_qualify", { p_rows: [r.id] });
-        if (error) return B.toast("Couldn't start Qualify: " + error.message);
-        B.toast(data?.queued ? `Qualifying started for ${r.name}: Claude reads the ranks, about one Amazon page every 5 minutes.` : data?.already_queued ? "Already in line." : "Nothing to queue."); await refreshRow(r); draw(); banner(); });
       R("upload")?.addEventListener("click", () => B.uploadShots([r], () => reloadRanks(r)));
       R("again")?.addEventListener("click", async () => { const { data, error } = await sb.rpc("rank_screenshots_read_again", { p_rows: [r.id] });
         if (error) return B.toast("Couldn't put them back in line: " + error.message);
