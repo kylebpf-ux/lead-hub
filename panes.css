@@ -40,3 +40,24 @@
 @media (max-width:1250px){.wp3{grid-template-columns:minmax(210px,250px) minmax(0,1fr)}.wpr{grid-column:2;position:static;max-height:none}}
 @media (max-width:860px){.wp3{grid-template-columns:minmax(0,1fr)}.wpr{grid-column:auto}.wpl{position:static;max-height:38vh}}
 .wpflag.ai,.wpord.ai{box-shadow:inset 0 0 0 2px var(--ai-line);border-radius:6px}
+/* v8.00 Qualify › Screenshot round (round.js, migration 0393): the numbered author links on the left, one drop area,
+   "Who is this?" and what was filed on the right. */
+.rnd2{display:grid;grid-template-columns:minmax(300px,420px) minmax(0,1fr);gap:12px;align-items:start}
+.rnd-next{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
+.rnd-list{list-style:none;margin:0;padding:0}
+.rnd-list li{display:grid;grid-template-columns:26px 18px minmax(0,1fr) auto;gap:6px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);font-size:13.5px}
+.rnd-list li.got{background:var(--ok-soft)}.rnd-list li.opened .rnd-n{color:var(--accent)}
+.rnd-n{font:600 12px/1 var(--mono);color:var(--muted);text-align:right}
+.rnd-tick{color:var(--ok);font-weight:700}
+.rnd-who{min-width:0;overflow-wrap:anywhere}.rnd-st{display:block;font-size:12px}
+.rnd-nolink{font-size:12px;text-align:right}
+.rnd-box{display:flex;flex-direction:column;gap:8px}
+.rnd-drop{border:2px dashed var(--line);border-radius:10px;padding:22px 14px;text-align:center;cursor:pointer;color:var(--muted)}
+.rnd-drop.over,.rnd-drop:focus-visible{border-color:var(--accent);outline:none;color:var(--ink)}
+.rnd-files{display:flex;flex-wrap:wrap;gap:8px}
+.rnd-who-row{display:flex;gap:10px;align-items:flex-start;padding:8px;border:1px solid var(--line);border-radius:10px}
+.rnd-thumb{flex:none;width:96px;height:64px;border:1px solid var(--line);border-radius:6px;background:var(--zebra);padding:0;overflow:hidden;cursor:zoom-in;font-size:22px}
+.rnd-thumb img{width:100%;height:100%;object-fit:cover;object-position:top left;display:block}
+.rnd-who-body{min-width:0;flex:1}.rnd-who-body select{padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:100%}
+.rnd-sorted{margin:0;padding-left:18px;font-size:13.5px;display:flex;flex-direction:column;gap:4px}.rnd-file{overflow-wrap:anywhere}
+@media (max-width:900px){.rnd2{grid-template-columns:minmax(0,1fr)}.rnd-left{position:static;max-height:none}}

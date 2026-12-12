@@ -23,7 +23,7 @@
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const FACTS = ["publishing_type", "publisher", "best_series", "book_count", "series_count", "email", "website", "website_contact_page", "facebook", "instagram", "amazon_author_page", "pen_names", "newsletter_signup", "socials_searched", "rank_notes"];
   const Q_WORKING = ["Reading screenshots", "Claude is checking", "In line for Amazon"];
-  const NS_TIP = { "Needs ranks": "No real Amazon ranks yet: Upload screenshots of their All Books and book pages (Claude reads the screenshots), or Add ranks yourself.",
+  const NS_TIP = { "Needs ranks": "No real Amazon ranks yet: Upload screenshots of their All Books and book pages (Claude reads the screenshots), or do the whole list at once in a Screenshot round, or Add ranks yourself.",
     "In line for Amazon": "Was waiting for Claude's Amazon check, which was removed: upload screenshots or add ranks.", "Claude is checking": "Was in Claude's Amazon check, which was removed: upload screenshots or add ranks.",
     "Needs a program": "Ranks are on file. Pick the program, then Approve.", "Check, then approve": "A program is set (Claude's suggestion or a person's pick). Check it, then Approve or Disqualify.",
     "Maybe trad: check": "Research found a traditional publisher. Disqualify (Traditional), or change Trad or indie to Indie or Hybrid and it moves on to ranks.",
@@ -93,7 +93,7 @@
     const programOf = r => r.program_confirmed || (bestRank(r) && r.research_status !== "Rank needed" ? (r.f || {}).tier_suggested || "" : "");
     const progWhy = r => r.program_confirmed ? "your team's pick" : programOf(r) ? "Claude's suggestion from the ranks" : (r.f || {}).tier_suggested ? "none yet: no real Amazon ranks on file, so Claude's catalog guess isn't used" : "not picked yet";
     const clearRows = () => rows.filter(r => clOf(r)?.clear_status === "Clear" && !r.lead && r.decision === "Waiting");
-    const viewSeg = () => `<span class="wpseg" role="group" aria-label="Show as"><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=queue" aria-current="page">Queue</a><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=table" data-qview="table">Table</a></span>`;
+    const viewSeg = () => `<span class="wpseg" role="group" aria-label="Show as"><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=queue" aria-current="page">Queue</a><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=table" data-qview="table">Table</a><a href="#vetting${listId ? "/" + esc(listId) : ""}?view=round" title="Screenshot a whole list's authors in one go: one numbered list of Amazon links, one drop area">Screenshot round</a></span>`;
     const head = () => `<div class="inline" style="gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0;font-size:22px">Qualify</h2>${viewSeg()}
         <select id="tqPick" aria-label="List" style="padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)"><option value="">All lists (${Q.total})</option>${Object.keys(Q.lists).map(k => `<option value="${esc(k)}" ${k === listId ? "selected" : ""}>${esc(bn[k].name)} (${Q.lists[k]})</option>`).join("")}</select>
         ${E && clearRows().length ? `<button class="btn sm" type="button" id="tqClear">Approve all Clear (${clearRows().length})</button>` : ""}
