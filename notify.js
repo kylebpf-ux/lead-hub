@@ -95,7 +95,7 @@
         <header><h3>Inbox</h3><button type="button" class="hbtn" data-nall title="Mark all in this tab read" aria-label="Mark all in this tab read">${icon("checkall")}</button></header>
         <div class="ntabs" role="tablist"><button type="button" role="tab" data-npile="For me" aria-selected="true">For me <span class="nb" hidden></span></button><button type="button" role="tab" data-npile="Other" aria-selected="false">Other <span class="nb" hidden></span></button></div>
         <div class="nlist"></div>
-        <div class="nfoot"><a href="#tasks">Your tasks are on Tasks</a><span class="muted">Newest first</span></div></div>`;
+        <div class="nfoot"><a href="#tasks">Your tasks are on Tasks</a><a href="#mysettings" title="Switch kinds of notification on or off">Settings</a></div></div>`;
     const btn = host.querySelector("#hBellBtn"), p = host.querySelector("#nPanel");
     btn.addEventListener("click", e => { e.stopPropagation(); p.hidden ? open() : close(); });
     p.addEventListener("keydown", e => {

@@ -189,6 +189,7 @@
             <div class="hmhead"><b>${esc(me.name || "")}</b><span>${esc(me.app_role || "")}${me.email ? " · " + esc(me.email) : ""}</span></div>
             <div class="hmmeta"><span class="tag">CRM test</span><span title="Which version of the page this is">Version ${esc(H.APP_VERSION)}</span></div>
             <div class="hmsep"></div>
+            <a role="menuitem" href="#mysettings">${icon("settings")}My settings</a>
             <a role="menuitem" href="#settings">${icon("settings")}Settings</a>
             <a role="menuitem" href="#help">${icon("help")}Help</a>
             <div class="hmsep"></div>
