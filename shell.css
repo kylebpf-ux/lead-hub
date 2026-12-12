@@ -1,0 +1,94 @@
+/* BPF Hub shell (v7.91–, Sat 12 Dec 2026, the professional CRM study docs/pro-crm-study.html): the top bar, its menus,
+   the search-and-actions box (Cmd+K), the drawn icon set, the sidebar's tab row and the notification inbox.
+   Colours come from the theme tokens in index.html, so dark mode follows. */
+
+/* ---------- drawn icons (one set, 24px grid, stroke only) ---------- */
+.hi{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.side .ic .hi{width:19px;height:19px}
+
+/* ---------- top bar: brand · search in the middle · + · bell · ? · person ---------- */
+.bar .wrap.hb{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;padding-block:8px}
+.hb .brand{flex:1 1 0;min-width:max-content;margin:0;display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink)}
+.hb .brand b{font-family:var(--display);font-weight:400;font-size:21px;letter-spacing:-.01em;white-space:nowrap}
+.hb .logo{width:28px;height:28px;border-radius:8px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font:700 14px/1 var(--body)}
+.hb .hsearch{flex:0 1 560px;max-width:560px;min-width:0}
+.hb .hact{flex:1 1 0;display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:max-content}
+.hbtn{position:relative;display:inline-grid;place-items:center;width:36px;height:36px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;padding:0;text-decoration:none}
+.hbtn:hover,.hbtn[aria-expanded="true"]{background:var(--zebra);color:var(--ink);border-color:var(--line)}
+.hbtn.plus{border-color:var(--line);color:var(--ink)}
+.hbtn .hi{width:19px;height:19px}
+.hav{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--accent-soft);color:var(--accent);font:700 12.5px/1 var(--body);cursor:pointer;padding:0;margin-left:4px}
+.hav:hover,.hav[aria-expanded="true"]{border-color:var(--accent)}
+.hm{position:relative}
+.hmenu{position:absolute;right:0;top:calc(100% + 6px);z-index:85;min-width:220px;max-width:min(320px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:11px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}
+.hmenu[hidden]{display:none}
+.hmenu [role="menuitem"]{display:flex;align-items:center;gap:10px;width:100%;padding:7px 10px;border:0;border-radius:7px;background:none;color:var(--ink);font-size:14.5px;text-align:left;text-decoration:none;cursor:pointer;white-space:nowrap}
+.hmenu [role="menuitem"]:hover,.hmenu [role="menuitem"]:focus-visible{background:var(--accent-soft);outline:none}
+.hmenu [role="menuitem"] .hi{color:var(--muted)}
+.hmenu [role="menuitem"][aria-disabled="true"]{color:var(--muted);cursor:default}
+.hmenu .hk{margin-left:auto;font:500 11.5px/1 var(--mono);color:var(--muted)}
+.hmenu .hmsep{border-top:1px solid var(--line);margin:6px 2px}
+.hmenu .hmhead{padding:8px 10px 6px}
+.hmenu .hmhead b{display:block;font-size:15px}
+.hmenu .hmhead span{color:var(--muted);font-size:13.5px}
+.hmenu .hmmeta{display:flex;align-items:center;gap:8px;padding:2px 10px 8px;font-size:13px;color:var(--muted)}
+@media (max-width:640px){
+  .bar .wrap.hb{flex-wrap:wrap}
+  .hb .brand{flex:1 1 auto}
+  .hb .hact{flex:0 0 auto}
+  .hb .hsearch{order:5;flex:1 1 100%;max-width:none}
+  .hb .brand b{font-size:19px}
+}
+
+/* ---------- search and actions (Cmd+K) ---------- */
+.hsres [role="option"]{display:flex;gap:10px;align-items:center;padding:7px 12px;text-decoration:none;color:var(--ink);font-size:14px;width:100%;border:0;background:none;text-align:left;cursor:pointer}
+.hsres [role="option"] .hi{color:var(--muted);width:16px;height:16px}
+.hsres [role="option"] .muted{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.hsres [role="option"] .hk{margin-left:auto;font:500 11px/1 var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:2px 5px}
+.hsres [role="option"].on,.hsres [role="option"]:hover{background:var(--accent-soft)}
+.hsres .hfoot{display:flex;gap:14px;padding:7px 12px 3px;margin-top:4px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.hsres .hpick{padding:8px 12px;font-size:13.5px;color:var(--accent);font-weight:600}
+.hsearch.picking input{border-color:var(--accent);background:var(--accent-soft)}
+
+/* ---------- sidebar: Pinned heading, tab row inside an item ---------- */
+.side .pinh{display:flex;align-items:center}
+.itabs{display:flex;gap:2px;flex-wrap:wrap;align-items:flex-end;border-bottom:1px solid var(--line);margin:-4px 0 14px}
+.itabs a{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;text-decoration:none;color:var(--muted);font-weight:600;font-size:14.5px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.itabs a:hover{color:var(--ink)}
+.itabs a[aria-current="page"]{color:var(--accent);border-bottom-color:var(--accent)}
+.itabs .nb{font:500 11.5px/1.6 var(--mono);background:var(--zebra);color:var(--ink);border-radius:9px;padding:0 6px}
+.itabs .nb[hidden]{display:none}
+.itabs .itl{font:600 11.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:0 10px 10px 0;align-self:center}
+@media (max-width:640px){.itabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.itabs .itl{display:none}}
+
+/* ---------- notification inbox (the bell) ---------- */
+.hbell .dot{position:absolute;top:3px;right:2px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--bad);color:#fff;font:700 10.5px/17px var(--body);text-align:center;border:2px solid var(--panel)}
+.hbell .dot[hidden]{display:none}
+.npanel{position:absolute;right:0;top:calc(100% + 6px);z-index:85;width:min(420px,calc(100vw - 24px));max-height:min(78vh,640px);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.2)}
+.npanel[hidden]{display:none}
+.npanel header{display:flex;align-items:center;gap:8px;padding:12px 14px 0}
+.npanel header h3{font-size:18px;margin-right:auto}
+.npanel .ntabs{display:flex;gap:4px;padding:8px 10px 0;border-bottom:1px solid var(--line)}
+.npanel .ntabs button{border:0;background:none;padding:7px 10px;font-weight:600;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.npanel .ntabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+.npanel .ntabs .nb{font:500 11px/1.6 var(--mono);background:var(--zebra);color:var(--ink);border-radius:9px;padding:0 6px}
+.npanel .nlist{overflow:auto;padding:4px 0}
+.nrow{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:start;padding:9px 14px;text-decoration:none;color:var(--ink);border-left:3px solid transparent;cursor:pointer}
+.nrow:hover,.nrow:focus-visible{background:var(--zebra);outline:none}
+.nrow.unread{border-left-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 45%,transparent)}
+.nrow.unread:hover{background:var(--accent-soft)}
+.nrow .nic{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--zebra);color:var(--muted);font:700 11.5px/1 var(--body)}
+.nrow .nic.p{background:var(--accent-soft);color:var(--accent)}
+.nrow .nic.ai{background:var(--warn-soft);color:var(--warn)}
+.nrow .nic.bad{background:var(--bad-soft);color:var(--bad)}
+.nrow .nt{font-size:14px;line-height:1.4}
+.nrow .nt b{font-weight:700}
+.nrow .nsub{display:block;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nrow .nwhen{font-size:12px;color:var(--muted);white-space:nowrap}
+.nrow.done .nt{color:var(--muted)}
+.nrow .nstate{font:600 11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--ok)}
+.npanel .nempty{padding:28px 16px;text-align:center;color:var(--muted);font-size:14px}
+.npanel .nfoot{display:flex;justify-content:space-between;gap:10px;padding:8px 14px;border-top:1px solid var(--line);font-size:13px}
+.npanel .nfoot button{border:0;background:none;color:var(--accent);font-weight:600;cursor:pointer;padding:0;font-size:13px}
+.hsearch .mag{display:grid;place-items:center}.hsearch .mag .hi{width:16px;height:16px}
+#navPins .pinv a{padding-left:10px}#navPins .pinv .ic .hi{width:15px;height:15px;color:var(--warn)}
