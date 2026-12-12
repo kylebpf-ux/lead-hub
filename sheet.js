@@ -62,7 +62,7 @@
     text: [["contains","contains"],["not_contains","doesn't contain"],["is","is"],["is_not","is not"],["starts","starts with"],["empty","is empty"],["not_empty","is not empty"]],
     select: [["any","is any of"],["none","is none of"],["empty","is empty"],["not_empty","is not empty"]],
     number: [["eq","="],["neq","≠"],["gt",">"],["lt","<"],["gte","≥"],["lte","≤"],["empty","is empty"],["not_empty","is not empty"]],
-    date: [["on","is on"],["before","is before"],["after","is after"],["last","is within the last … days"],["next","is within the next … days"],["empty","is empty"],["not_empty","is not empty"]],
+    date: [["on","is on"],["before","is before"],["after","is after"],["last","is within the last … days"],["next","is within the next … days"],["older","is more than … days ago"],["empty","is empty"],["not_empty","is not empty"]],
     check: [["yes","is checked"],["no","is not checked"]],
   };
   const opKind = t => t === "select" || t === "tags" ? "select" : NUMERIC(t) ? "number" : DATEY(t) ? "date" : t === "check" ? "check" : "text";
@@ -161,7 +161,9 @@
         known.splice(at, 0, c.key); });
       st.order = known;
     }
-    const opts = c => (typeof c.options === "function" ? c.options() : c.options || []).map(o => o && typeof o === "object" ? { v:o.value, l:String(o.label ?? o.value) } : { v:o, l:String(o) });
+    const opts = c => (typeof c.options === "function" ? c.options() : c.options || (c.filterAs === "select" ? seenVals(c) : [])).map(o => o && typeof o === "object" ? { v:o.value, l:String(o.label ?? o.value) } : { v:o, l:String(o) });
+    // v7.95: a text column that filters as a choice list (filterAs: "select") offers the values its rows hold, A to Z
+    const seenVals = c => srvOn ? [] : [...new Set(data.flatMap(r => { const v = val(c, r); return Array.isArray(v) ? v : [v]; }).filter(v => v !== null && v !== undefined && v !== ""))].sort((a, b) => String(a).localeCompare(String(b))).slice(0, 300);
     const val = (c, row) => c.get ? c.get(row) : row[c.key];
     const label = (c, v) => { if (c.type !== "select") return v; const o = opts(c).find(o => o.v === v); return o ? o.l : v; };
     function text(c, row){
@@ -196,6 +198,7 @@
       if (NUMERIC(c.type)) { if (v === null || v === undefined || v === "" || x === "" || x === undefined) return false; const a = +v, b = +x;
         return { eq:a===b, neq:a!==b, gt:a>b, lt:a<b, gte:a>=b, lte:a<=b }[f.op] ?? true; }
       if (DATEY(c.type)) { if (!v) return false; const d = String(v).slice(0,10), today = isoDay(new Date());
+        if (f.op === "older") { const e = new Date(); e.setDate(e.getDate() - (+x || 0)); return d < isoDay(e); }   // v7.95 quick filters: "over 30 days ago"
         if (f.op === "last" || f.op === "next") { const n = +x || 0, e = new Date(); e.setDate(e.getDate() + (f.op === "last" ? -n : n)); const lim = isoDay(e); return f.op === "last" ? d >= lim && d <= today : d <= lim && d >= today; }
         if (!x) return true; return { on:d===x, before:d<x, after:d>x }[f.op] ?? true; }
       return true;
@@ -275,11 +278,11 @@
     // ---------- Layout ----------
     host.innerHTML = "";
     const root = document.createElement("div"); root.className = "sh"; host.appendChild(root);
-    root.innerHTML = `<div class="sh-vtabs" hidden role="tablist" aria-label="Views"></div><div class="sh-bar"></div><div class="sh-bulk" hidden></div>
+    root.innerHTML = `<div class="sh-vtabs" hidden role="tablist" aria-label="Views"></div><div class="sh-bar"></div><div class="sh-qf" hidden role="group" aria-label="Quick filters"></div><div class="sh-bulk" hidden></div>
       <div class="sh-topbar" hidden title="Scroll sideways"><div></div></div>
       <div class="sh-scroll" tabindex="0" role="grid" aria-label="${esc(cfg.label || "Spreadsheet")}"><div class="sh-head"></div><div class="sh-body"></div><div class="sh-sum"></div></div>
       <div class="sh-board" hidden></div><div class="sh-status" aria-live="polite"></div>`;
-    const $vt = root.querySelector(".sh-vtabs"), $bar = root.querySelector(".sh-bar"), $bulk = root.querySelector(".sh-bulk"), $sc = root.querySelector(".sh-scroll"), $head = root.querySelector(".sh-head"),
+    const $vt = root.querySelector(".sh-vtabs"), $bar = root.querySelector(".sh-bar"), $qf = root.querySelector(".sh-qf"), $bulk = root.querySelector(".sh-bulk"), $sc = root.querySelector(".sh-scroll"), $head = root.querySelector(".sh-head"),
       $body = root.querySelector(".sh-body"), $sum = root.querySelector(".sh-sum"), $board = root.querySelector(".sh-board"), $status = root.querySelector(".sh-status");
     // A second sideways scrollbar above the sheet, kept in step with the real one (Kyle, Mon 23 Nov 2026: "We need a scrollbar
     // at the top of this, in addition to the one at the bottom").
@@ -334,7 +337,89 @@
       q.onkeydown = e => { if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); if (vis.length) { sel = { a:{r:0,c:0}, f:{r:0,c:0} }; remember(); paint(); $sc.focus(); } } if (e.key === "Escape") { q.value = ""; q.oninput(); } };
       $bar.querySelectorAll("[data-t]").forEach(b => b.onclick = () => ACT[b.dataset.t](b));
       if (cfg.toolbar) cfg.toolbar($bar.querySelector(".sh-host"));
-      vtabs();
+      vtabs(); quick();
+    }
+    // ---------- Quick filters (v7.95, docs/pro-crm-study.html item 9: HubSpot's row of one-click filters) ----------
+    // One row of chips under the toolbar, the same on every sheet: Owner, Stage / Status, List, Last activity (whichever columns
+    // the sheet has), then "All filters" (the full builder). A chip is an ordinary filter on its column (is any of, or a date
+    // preset), so it shows in Filter (n), is kept in saved views and works in server mode; picking a saved view sets the chips.
+    // cfg.quick: [column keys] picks them by hand (in that order); cfg.quick: false turns the row off. Otherwise they are found
+    // by column: QUICK_RULES below, first match per rule, columns with a choice list (select, multi, tags, check) or a date.
+    const QUICK_RULES = [
+      ["owner", c => /^(owner|owner_name|assigned_to|host|host_name|link_owner|added_by|coach|sender)$/.test(c.key) || /^(owner|host|link owner|coach|added by|sender)$/i.test(c.label)],
+      ["status", c => (/(^|_)status$/.test(c.key) && !/email|plan/.test(c.key) || /^status$/i.test(c.label)) && !/^old /i.test(c.label)],
+      ["stage", c => /(^|_)stage$/.test(c.key) && !/^old /i.test(c.label) || /^(lifecycle stage|opportunity stage)$/i.test(c.label)],
+      ["list", c => /^(lists?|_lists?|list)$/.test(c.key) || /^lists?$/i.test(c.label)],
+      ["activity", [c => DATEY(c.type) && /last activity/i.test(c.label), c => DATEY(c.type) && /last contact/i.test(c.label),
+                    c => DATEY(c.type) && /last meeting|last booking|last payment|last purchase|last sold/i.test(c.label)]],
+      ["created", c => DATEY(c.type) && /^(created|created date|added|brought in|made)$/i.test(c.label)],   // only when there is no activity date
+      ["gate", c => c.key === "gate"],
+      ["program", c => /^(program|category|tier|program_confirmed)$/.test(c.key) && /program|best fit/i.test(c.label)] ];
+    // A column can chip when it has a choice list (or filterAs: "select", for a text column of a few repeating values) or is a
+    // date. In server mode a choice column needs its options (the browser holds only the rows loaded so far).
+    const quickable = c => c && c.quick !== false && (DATEY(c.type) || c.type === "check"
+      || (["select", "multi", "tags"].includes(c.type) || c.filterAs === "select") && (!srvOn || opts(c).length > 0));
+    function quickCols(){
+      if (cfg.quick === false) return [];
+      if (Array.isArray(cfg.quick)) return cfg.quick.map(k => byKey[k]).filter(quickable);
+      const out = [];
+      let act = false;
+      QUICK_RULES.forEach(([k, t]) => { if (k === "created" && act) return; for (const one of [].concat(t)) { const c = cols.find(c => quickable(c) && !out.includes(c) && one(c)); if (c) { out.push(c); if (k === "activity") act = true; break; } } });
+      return out.slice(0, 6);
+    }
+    // The values a chip offers: the column's choices, or (in the browser) the values its rows hold, most used first.
+    function quickVals(c){
+      const o = opts(c); if (o.length) return o;
+      if (srvOn) return [];
+      const n = new Map(); data.forEach(r => { const v = val(c, r); (Array.isArray(v) ? v : [v]).forEach(x => { if (x !== null && x !== undefined && x !== "") n.set(x, (n.get(x) || 0) + 1); }); });
+      return [...n].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, 200).map(([v]) => ({ v, l: String(v) }));
+    }
+    const DATE_PRESETS = [["Today", "last", 0], ["Last 7 days", "last", 7], ["Last 30 days", "last", 30], ["Over 30 days ago", "older", 30], ["Over 90 days ago", "older", 90], ["Never", "empty", null]];
+    const qShort = c => c.quickLabel || ({ owner_name: "Owner", assigned_to: "Owner", _status: "Status", _lists: "List", lists: "List", _list: "List" })[c.key] || c.label;
+    function quickNow(c){   // what the chip says now: "" (no filter on it), the picked values, or "custom" (a filter the builder made)
+      const fs = st.filters.filter(f => f.key === c.key); if (!fs.length) return "";
+      const f = fs[0];
+      if (fs.length > 1) return "custom";
+      if (DATEY(c.type)) { const p = DATE_PRESETS.find(([, op, n]) => op === f.op && (n === null || +f.value === n)); return p ? p[0] : "custom"; }
+      if (c.type === "check") return f.op === "yes" ? "Yes" : f.op === "no" ? "No" : "custom";
+      if (f.op !== "any" || !Array.isArray(f.value)) return "custom";
+      if (!f.value.length) return "";
+      const o = opts(c), lab = v => v === "" ? "(empty)" : o.find(x => String(x.v) === String(v))?.l ?? String(v);
+      return f.value.length === 1 ? lab(f.value[0]) : lab(f.value[0]) + " +" + (f.value.length - 1);
+    }
+    function quickSet(c, f){ st.filters = st.filters.filter(x => x.key !== c.key); if (f) st.filters.push({ key: c.key, ...f }); compute(); paint(); toolbar(); save(); }
+    function quick(){
+      const qc = quickCols(); $qf.hidden = !qc.length; if (!qc.length) { $qf.innerHTML = ""; return; }
+      const any = qc.some(c => quickNow(c)), others = st.filters.filter(f => !qc.some(c => c.key === f.key)).length;
+      $qf.innerHTML = qc.map(c => { const now = quickNow(c);
+          return `<button type="button" class="sh-qc${now ? " on" : ""}" data-qf="${esc(c.key)}" aria-haspopup="dialog" title="${esc(c.label)}${now ? ": " + now : ""}">${esc(qShort(c))}${now ? `: <b>${esc(now)}</b>` : ""} <span aria-hidden="true">▾</span></button>`; }).join("")
+        + `<button type="button" class="sh-qc sh-qall" data-qall title="Every filter, with and / or">⏷ All filters${others ? ` (${others} more)` : ""}</button>`
+        + (any ? `<button type="button" class="sh-qx" data-qclr title="Clear the quick filters">Clear</button>` : "");
+      $qf.querySelectorAll("[data-qf]").forEach(b => b.onclick = () => quickPop(b, byKey[b.dataset.qf]));
+      $qf.querySelector("[data-qall]").onclick = e => filterPop(e.currentTarget);
+      $qf.querySelector("[data-qclr]")?.addEventListener("click", () => { st.filters = st.filters.filter(f => !qc.some(c => c.key === f.key)); compute(); paint(); toolbar(); save(); });
+    }
+    function quickPop(b, c){
+      const now = st.filters.find(f => f.key === c.key);
+      if (DATEY(c.type)) return pop(b, `<h4>${esc(c.label)}</h4><div class="pane sh-qp">${[["Any time", "", null], ...DATE_PRESETS].map(([l, op, n]) => {
+          const on = op ? now && now.op === op && (n === null || +now.value === n) : !now;
+          return `<button type="button" class="mi${on ? " on" : ""}" data-qd="${esc(op)}" data-qn="${n ?? ""}" aria-pressed="${!!on}">${esc(l)}</button>`; }).join("")}</div>`, p => {
+        p.querySelectorAll("[data-qd]").forEach(x => x.onclick = () => { const op = x.dataset.qd; closePop();
+          quickSet(c, op ? (op === "empty" ? { op } : { op, value: +x.dataset.qn }) : null); }); });
+      if (c.type === "check") return pop(b, `<h4>${esc(c.label)}</h4><div class="pane sh-qp">${[["Any", ""], ["Yes", "yes"], ["No", "no"]].map(([l, op]) =>
+          `<button type="button" class="mi${(op ? now?.op === op : !now) ? " on" : ""}" data-qk="${op}">${l}</button>`).join("")}</div>`, p => {
+        p.querySelectorAll("[data-qk]").forEach(x => x.onclick = () => { closePop(); quickSet(c, x.dataset.qk ? { op: x.dataset.qk } : null); }); });
+      const vals = quickVals(c), chosen = now && now.op === "any" && Array.isArray(now.value) ? now.value.map(String) : [], many = vals.length > 10;
+      pop(b, `<h4>${esc(c.label)}</h4><div class="pane sh-qp">${many ? `<input type="search" data-qs placeholder="Search ${esc(c.label.toLowerCase())}" aria-label="Search ${esc(c.label)}">` : ""}
+        <div class="opts" style="max-height:260px;overflow:auto">${vals.map(o => `<label class="chk"><input type="checkbox" data-qv="${esc(o.v ?? "")}" ${chosen.includes(String(o.v ?? "")) ? "checked" : ""}> ${esc(o.l)}</label>`).join("") || `<p class="hint">No values yet.</p>`}
+        <label class="chk"><input type="checkbox" data-qv="" ${chosen.includes("") ? "checked" : ""}> <i>(empty)</i></label></div>
+        <div class="row"><button class="btn sm" type="button" data-qclr0>Clear</button></div></div>`, p => {
+        const go = () => { const v = [...p.querySelectorAll("[data-qv]:checked")].map(x => { const o = vals.find(o => String(o.v ?? "") === x.dataset.qv); return o ? o.v : x.dataset.qv; });
+          quickSet(c, v.length ? { op: "any", value: v } : null); };
+        p.querySelectorAll("[data-qv]").forEach(x => x.onchange = go);
+        p.querySelector("[data-qclr0]").onclick = () => { p.querySelectorAll("[data-qv]").forEach(x => x.checked = false); go(); };
+        p.querySelector("[data-qs]")?.addEventListener("input", e => { const q = e.target.value.trim().toLowerCase();
+          p.querySelectorAll(".opts label").forEach(l => l.style.display = !q || l.textContent.toLowerCase().includes(q) || l.querySelector("input").checked ? "" : "none"); }); });
     }
     // View tabs (v6.21, Phase 2): a row of saved views above the grid. The first tab is the sheet's own layout (allLabel); then
     // the team's stage views (seed_key, in their set order), then every other view this person can see. "+ view" saves the
@@ -885,7 +970,7 @@
       mount?.(p, place); place(); setTimeout(() => p.querySelector("input:not([type=checkbox]),select,button.mi")?.focus(), 0); return p;
     }
     function closePop(){ popEl?.remove(); popEl = null; }
-    document.addEventListener("mousedown", e => { if (popEl && !popEl.contains(e.target) && !e.target.closest(".sh-tb,.sh-hm,[data-b]")) closePop(); }, sig);
+    document.addEventListener("mousedown", e => { if (popEl && !popEl.contains(e.target) && !e.target.closest(".sh-tb,.sh-hm,[data-b],.sh-qc")) closePop(); }, sig);
     // v7.74 (Kyle, Wed 9 Dec 2026: organize the filter and column lists "like professional software does"): columns can carry a
     // group (cfg.groups gives the order); the pickers show them under group headings, with a search box for filters and columns.
     const grouped = () => cols.some(c => c.group);
@@ -910,7 +995,7 @@
             let input = "";
             if (!noValue(f.op)) {
               if (kind === "select") { const chosen = f.value || [], many = opts(c).length > 15; input = `${many ? `<input type="search" data-os placeholder="Search ${esc(c.label)}" style="width:100%;margin-bottom:4px">` : ""}<div class="opts" ${many ? 'style="max-height:220px;overflow:auto"' : ""}>${[{ v:"", l:"(empty)" }, ...opts(c)].map(o => `<label class="chk"><input type="checkbox" data-ov="${esc(o.v ?? "")}" ${chosen.includes(o.v ?? "")?"checked":""}> ${esc(o.l)}</label>`).join("")}</div>`; }
-              else if (kind === "date" && (f.op === "last" || f.op === "next")) input = `<input type="number" min="0" data-v value="${esc(f.value ?? 7)}" style="width:80px"> days`;
+              else if (kind === "date" && (f.op === "last" || f.op === "next" || f.op === "older")) input = `<input type="number" min="0" data-v value="${esc(f.value ?? 7)}" style="width:80px"> days`;
               else input = `<input ${kind==="date"?'type="date"':kind==="number"?'type="number"':'type="text"'} data-v value="${esc(f.value ?? "")}" placeholder="Value">`;
             }
             return `<div class="cond" data-i="${i}">${i ? (colors ? `<span class="hint">then</span>` : `<select data-conj ${i>1?"disabled":""}><option value="and" ${st.conj==="and"?"selected":""}>and</option><option value="or" ${st.conj==="or"?"selected":""}>or</option></select>`) : `<span class="hint">${colors ? "If" : "Where"}</span>`}
@@ -926,7 +1011,7 @@
               fp.querySelector("[data-fq]").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); const b = [...fp.querySelectorAll("[data-pk]")].find(b => !b.hidden); if (b) setKey(b.dataset.pk); } };
               fp.querySelectorAll("[data-pk]").forEach(b => b.onclick = () => setKey(b.dataset.pk));
               fp.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
-            el.querySelector("[data-op]").onchange = e => { f.op = e.target.value; if ((f.op === "last" || f.op === "next") && !f.value) f.value = 7; draw(); onChange(); };
+            el.querySelector("[data-op]").onchange = e => { f.op = e.target.value; if ((f.op === "last" || f.op === "next" || f.op === "older") && !f.value) f.value = 7; draw(); onChange(); };
             el.querySelector("[data-v]")?.addEventListener("input", e => { f.value = e.target.value; onChange(); });
             el.querySelector("[data-os]")?.addEventListener("input", e => { const q = e.target.value.trim().toLowerCase(); el.querySelectorAll(".opts label").forEach(l => { l.style.display = !q || l.textContent.toLowerCase().includes(q) || l.querySelector("input").checked ? "" : "none"; }); });
             el.querySelectorAll("[data-ov]").forEach(b => b.onchange = () => { f.value = [...el.querySelectorAll("[data-ov]:checked")].map(x => { const v = x.dataset.ov; const o = opts(byKey[f.key]).find(o => String(o.v ?? "") === v); return o ? o.v : v; }); onChange(); });

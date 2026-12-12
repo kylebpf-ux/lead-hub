@@ -6,7 +6,7 @@
 .rhname{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
 .rhname h2{margin:0 4px 0 0;font-size:28px;overflow-wrap:anywhere}
 .rhname .pill{font-size:13.5px}
-.rhname .pill.rst{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.rhname .pill.rst{font-weight:600}
 .rhacts{display:flex;flex-wrap:wrap;gap:6px}
 .rhacts .btn{display:inline-flex;align-items:center;gap:6px}
 .rhacts .hi{width:16px;height:16px}
@@ -32,7 +32,8 @@
 .rstage li.locked>button:hover{background:var(--zebra);color:var(--muted)}
 .rsends{display:flex;align-items:center;gap:6px}
 .rsend{font:600 13px/1 var(--body);padding:7px 10px;border-radius:7px;background:var(--zebra);color:var(--muted)}
-.rsend.won{background:var(--ok-soft);color:var(--ok)}.rsend.lost{background:var(--bad-soft);color:var(--bad)}.rsend.paused{background:var(--warn-soft);color:var(--warn)}
+/* v7.95: the shared pill tones (pills.css) */
+.rsend.t-good{background:var(--pill-good-bg);color:var(--pill-good)}.rsend.t-bad{background:var(--pill-bad-bg);color:var(--pill-bad)}.rsend.t-warn{background:var(--pill-warn-bg);color:var(--pill-warn)}.rsend.t-info{background:var(--pill-info-bg);color:var(--pill-info)}.rsend.t-muted{background:var(--pill-muted-bg);color:var(--pill-muted)}
 .btn.rswon{color:var(--ok);border-color:var(--ok)}.btn.rslost{color:var(--bad);border-color:var(--bad)}
 @media (max-width:700px){.rstage ol{flex-direction:column}.rstage li>button,.rstage li>span,.rstage li:first-child>button,.rstage li:first-child>span{clip-path:none;border-radius:6px;padding:6px 10px}}
 

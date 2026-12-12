@@ -75,9 +75,9 @@
     // Header
     const crumbs = kind === "lead" ? B.crumbs([["Leads team"], ["Leads", "#crm"], [title]]) : B.crumbs([["Records"], ["Contacts", "#contacts"], [title]]);
     const pills = [CP ? B.ctPill(CP.stage) : "",
-      L?.status ? pill(B.statusLabel(L.status), "rst", "Lead status: " + B.statusDesc(L.status) + (L.status_changed_at ? ` (since ${B.fmtET(L.status_changed_at)})` : "")) : "",
+      L?.status ? pill(B.statusLabel(L.status), "rst " + HubPill.cls("status", L.status), "Lead status: " + B.statusDesc(L.status) + (L.status_changed_at ? ` (since ${B.fmtET(L.status_changed_at)})` : "")) : "",
       L ? pill("Gatekeeper: " + (L.gate || "—"), "g-" + (L.gate || ""), B.gateTip(L) || "Set by the Gatekeeper") : "",
-      V?.tier ? pill(V.tier, "tier", "Program (best fit)") : ""].join("");
+      V?.tier ? pill(V.tier, HubPill.cls("program", V.tier), "Program (best fit)") : ""].join("");
     const mail = L ? (V.email ? `✉ ${esc(V.email)}${V.email_status ? ` (${esc(B.esLabel(V.email_status))})` : ""}` : "No email") : esc(CP.email) + (CP.emails > 1 ? ` · ${CP.emails} emails` : "");
     const acts = E ? `<div class="rhacts" role="group" aria-label="Add to this record">
         <button class="btn sm" type="button" data-ra="note">${icon("note")}Note</button><button class="btn sm" type="button" data-ra="task">${icon("taskadd")}Task</button>
@@ -177,7 +177,7 @@
 
   // ---------- the stage bar (study item 1) ----------
   const LEAD_PATH = ["new", "researching", "to_vet", "qualified", "emailed", "in_conversation"];
-  const STAGE_END_CLS = { "Offer accepted (won)": "won", "Offer declined (lost)": "lost", "Inactive / paused": "paused", "Requested do not contact": "lost" };
+  // v7.95: closed stages and statuses take the shared pill tones (pills.js): Won green, Lost / Asked us to stop red, Paused grey
   function stageDays(d, deal){
     const rows = (d.stages || []).filter(h => !h.opportunity || h.opportunity === deal.id), out = {};
     rows.forEach(h => { const n = h.days_in_stage != null ? h.days_in_stage : !h.end_date ? daysSince(h.start_date || h.created_at) : null;
@@ -192,14 +192,14 @@
         const tip = `${B.shortStage(s)}: ${B.STAGE_TEST[s] || ""}${n != null ? `\n${dayWord(n)} in this stage` : ""}${E && !on ? (blocked ? "\nBlocked by the Gatekeeper: can't be moved into outreach." : "\nClick to move the opportunity here.") : ""}`;
         return `<li class="${on ? "on" : done ? "done" : ""}${blocked && !on ? " locked" : ""}">${E && !on ? `<button type="button" data-stage="${esc(s)}" title="${esc(tip)}">` : `<span title="${esc(tip)}" ${on ? 'aria-current="step"' : ""}>`}
           <b>${esc(B.shortStage(s))}</b>${n != null && (on || done) ? `<small>${esc(dayWord(n))}</small>` : ""}${E && !on ? "</button>" : "</span>"}</li>`; };
-      const end = closed ? `<span class="rsend ${STAGE_END_CLS[deal.stage] || ""}" title="${esc(B.STAGE_TEST[deal.stage] || "")}">${esc(B.shortStage(deal.stage))}${days[deal.stage] != null ? ` · ${esc(dayWord(days[deal.stage]))}` : ""}</span>`
+      const end = closed ? `<span class="rsend t-${HubPill.tone("stage", deal.stage) || "muted"}" title="${esc(B.STAGE_TEST[deal.stage] || "")}">${esc(B.shortStage(deal.stage))}${days[deal.stage] != null ? ` · ${esc(dayWord(days[deal.stage]))}` : ""}</span>`
         : E ? `<button class="btn sm rswon" type="button" data-stage="Offer accepted (won)" title="Record the sale: program and amount">Won</button><button class="btn sm rslost" type="button" data-stage="Offer declined (lost)" title="Asks for the reason">Lost</button>` : "";
       return `<div class="rstage" aria-label="Opportunity stage"><span class="rslab">Opportunity</span><ol>${open.map(seg).join("")}</ol><div class="rsends">${end}</div></div>`;
     }
     // No opportunity yet: the lead's status path. It is worked out by the Hub (research, vetting, emails, replies), so it isn't clicked.
     const st = L.status, ci = LEAD_PATH.indexOf(st), since = daysSince(L.status_changed_at);
     const seg = (c, i) => `<li class="${c === st ? "on" : ci > i ? "done" : ""}"><span title="${esc(B.statusLabel(c) + ": " + B.statusDesc(c))}" ${c === st ? 'aria-current="step"' : ""}><b>${esc(B.statusLabel(c))}</b>${c === st && since != null ? `<small>${esc(dayWord(since))}</small>` : ""}</span></li>`;
-    const endSt = ci < 0 && st ? `<span class="rsend ${["won"].includes(st) ? "won" : ["disqualified", "lost", "do_not_contact", "merged"].includes(st) ? "lost" : "paused"}" title="${esc(B.statusDesc(st))}">${esc(B.statusLabel(st))}${since != null ? ` · ${esc(dayWord(since))}` : ""}</span>` : "";
+    const endSt = ci < 0 && st ? `<span class="rsend t-${HubPill.tone("status", st) || "muted"}" title="${esc(B.statusDesc(st))}">${esc(B.statusLabel(st))}${since != null ? ` · ${esc(dayWord(since))}` : ""}</span>` : "";
     const can = E && !["disqualified", "do_not_contact", "merged"].includes(st);
     const start = can ? (blocked ? `<span class="muted" style="font-size:13px" title="${esc(B.gateTip(L))}">Blocked: no outreach</span>` : `<button class="btn sm" type="button" data-startdeal title="Start an opportunity at Emailed, no reply">Start an opportunity</button>`) : "";
     return `<div class="rstage" aria-label="Lead status"><span class="rslab" title="The lead's status moves by itself as research, vetting, emails and replies happen">Lead</span><ol>${LEAD_PATH.map(seg).join("")}</ol><div class="rsends">${endSt}${start}</div></div>`;

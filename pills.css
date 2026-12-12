@@ -1,0 +1,31 @@
+/* BPF Hub pill colours (v7.95, Sat 12 Dec 2026; docs/pro-crm-study.html item 9: "the same colour for the same status on every
+   screen"). One set of tones, defined once here; app/pills.js (HubPill.cls) says which tone each value gets, so a Gatekeeper
+   Blocked, a Lost opportunity or a failed send is red wherever it shows.
+     good   green   done well: Clear, Won, Customer, Paid, Active, Bought, Held, Sent, Live
+     warn   amber   needs a look: Check, Reply waiting, Partly refunded, Lead / Consult booked (lifecycle)
+     bad    red     stopped or failed: Blocked, Lost, Asked us to stop, Do not contact, No-show, Canceled, Failed, Refunded
+     info   blue    in progress: open opportunity stages, Qualified / Emailed / In conversation, Gatekeeper Paused, an upcoming
+                    or rescheduled consult, a draft
+     muted  grey    closed quietly or not started: Paused / gone quiet, Disqualified, Merged, Completed, New, Researching
+     programs (no good / bad meaning, so their own hues): Agency blue, Pathfinders teal, Groundbreakers purple, others grey
+     warmth (a temperature, its own scale): Hot red, Warm amber, Cold blue
+   Old class names (g-Clear, g-Check, g-Paused, g-Blocked, ok, warn, tier, warm-*) stay as aliases of these tones. */
+:root{
+  --pill-good:var(--ok); --pill-good-bg:var(--ok-soft); --pill-warn:var(--warn); --pill-warn-bg:var(--warn-soft);
+  --pill-bad:var(--bad); --pill-bad-bg:var(--bad-soft); --pill-info:var(--accent); --pill-info-bg:var(--accent-soft);
+  --pill-muted:var(--muted); --pill-muted-bg:var(--zebra);
+  --pill-teal:#0B7268; --pill-teal-bg:#D4EFEB; --pill-purple:#6A46B5; --pill-purple-bg:#ECE5F9;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){ --pill-teal:#5FD0C2; --pill-teal-bg:#123330; --pill-purple:#B9A2F2; --pill-purple-bg:#2A2244 }}
+:root[data-theme="dark"]{ --pill-teal:#5FD0C2; --pill-teal-bg:#123330; --pill-purple:#B9A2F2; --pill-purple-bg:#2A2244 }
+
+.pill.t-good,.pill.ok,.g-Clear{background:var(--pill-good-bg);color:var(--pill-good)}
+.pill.t-warn,.pill.warn,.g-Check{background:var(--pill-warn-bg);color:var(--pill-warn)}
+.pill.t-bad,.g-Blocked{background:var(--pill-bad-bg);color:var(--pill-bad)}
+.pill.t-info,.g-Paused{background:var(--pill-info-bg);color:var(--pill-info)}
+.pill.t-muted{background:var(--pill-muted-bg);color:var(--pill-muted);box-shadow:inset 0 0 0 1px var(--line)}
+.pill.t-ag,.pill.tier{background:var(--pill-info-bg);color:var(--pill-info)}
+.pill.t-pf{background:var(--pill-teal-bg);color:var(--pill-teal)}
+.pill.t-gb{background:var(--pill-purple-bg);color:var(--pill-purple)}
+.pill.t-prog{background:var(--pill-muted-bg);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.warm-hot{background:var(--pill-bad-bg);color:var(--pill-bad)}.warm-warm{background:var(--pill-warn-bg);color:var(--pill-warn)}.warm-cold{background:var(--pill-info-bg);color:var(--pill-info)}

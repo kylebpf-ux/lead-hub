@@ -216,3 +216,14 @@ kbd{font:500 12px/1 var(--mono);padding:3px 5px;border:1px solid var(--line);bor
 .sh-pop .sh-cols2{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:min(520px,calc(100vw - 48px))}
 .sh-pop .sh-cl-h{font:600 12.5px/1.2 var(--body);color:var(--muted);margin:2px 2px 4px}
 @media (max-width:560px){.sh-pop .sh-cols2{grid-template-columns:1fr}}
+/* v7.95 quick filters (docs/pro-crm-study.html item 9): one row of chips under the toolbar on every sheet */
+.sh-qf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);flex-shrink:0}
+.sh-qc{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:3px 11px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.sh-qc:hover{border-color:var(--accent)}
+.sh-qc span{color:var(--muted);font-size:11px}
+.sh-qc.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--bg))}
+.sh-qc.on b{font-weight:600}
+.sh-qc.sh-qall{border-style:dashed;color:var(--muted)}
+.sh-qx{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;cursor:pointer;padding:3px 6px}
+.sh-qp .mi.on{font-weight:700}
+.sh-qp .mi.on::before{content:"✓ "}
