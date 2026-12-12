@@ -1,0 +1,49 @@
+/* BPF Hub record page (v7.93, Sat 12 Dec 2026; docs/pro-crm-study.html items 7 and 1): header, stage bar, Next step box.
+   The three columns come from recLayout() in index.html. Colours are the theme tokens, so dark mode follows. */
+
+/* header: name and pills, then Note · Task · Email · Log call on the right */
+.rhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}
+.rhname{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.rhname h2{margin:0 4px 0 0;font-size:28px;overflow-wrap:anywhere}
+.rhname .pill{font-size:13.5px}
+.rhname .pill.rst{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.rhacts{display:flex;flex-wrap:wrap;gap:6px}
+.rhacts .btn{display:inline-flex;align-items:center;gap:6px}
+.rhacts .hi{width:16px;height:16px}
+.rhsub{font-size:14px;margin-top:-4px;overflow-wrap:anywhere}
+.rec3 .rsec{text-transform:uppercase;letter-spacing:.06em;font:700 11.5px/1 var(--mono);color:var(--muted);margin-bottom:8px}
+
+/* stage bar: one chevron per stage, the current one filled, earlier ones tinted; Won / Lost at the end */
+.rstage{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:6px 8px}
+.rslab{align-self:center;font:700 11.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:0 4px}
+.rstage ol{display:flex;flex:1 1 420px;min-width:0;list-style:none;margin:0;padding:0;gap:3px}
+.rstage li{flex:1 1 0;min-width:0;display:flex}
+.rstage li>button,.rstage li>span{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:6px 14px 6px 18px;border:0;font:inherit;text-align:left;color:var(--muted);background:var(--zebra);
+  clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%)}
+.rstage li:first-child>button,.rstage li:first-child>span{padding-left:12px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%);border-radius:7px 0 0 7px}
+.rstage li b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rstage li small{font:500 11.5px/1.1 var(--mono);white-space:nowrap}
+.rstage li.done>*{background:var(--ok-soft);color:var(--ok)}
+.rstage li.on>*{background:var(--accent);color:var(--accent-ink)}
+.rstage li>button{cursor:pointer}
+.rstage li>button:hover{background:var(--accent-soft);color:var(--accent)}
+.rstage li>button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.rstage li.locked>button{cursor:not-allowed}
+.rstage li.locked>button:hover{background:var(--zebra);color:var(--muted)}
+.rsends{display:flex;align-items:center;gap:6px}
+.rsend{font:600 13px/1 var(--body);padding:7px 10px;border-radius:7px;background:var(--zebra);color:var(--muted)}
+.rsend.won{background:var(--ok-soft);color:var(--ok)}.rsend.lost{background:var(--bad-soft);color:var(--bad)}.rsend.paused{background:var(--warn-soft);color:var(--warn)}
+.btn.rswon{color:var(--ok);border-color:var(--ok)}.btn.rslost{color:var(--bad);border-color:var(--bad)}
+@media (max-width:700px){.rstage ol{flex-direction:column}.rstage li>button,.rstage li>span,.rstage li:first-child>button,.rstage li:first-child>span{clip-path:none;border-radius:6px;padding:6px 10px}}
+
+/* Next step box above the tabs: the next open task and consult, or a warning when nothing is planned */
+.rnext{display:flex;align-items:flex-start;gap:12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;background:var(--panel);padding:10px 12px;margin-bottom:12px}
+.rnext.none{border-left-color:var(--warn);background:var(--warn-soft)}
+.rnh{font:700 11.5px/1.6 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);white-space:nowrap}
+.rnb{flex:1;min-width:0;font-size:14.5px;overflow-wrap:anywhere}
+.rnext .btn{flex:0 0 auto}
+.rlate{color:var(--bad);font-weight:600}
+@media (max-width:640px){.rnext{flex-wrap:wrap}}
+
+/* the tab row's counts */
+.rtabs2 small{font:500 12px/1 var(--mono);color:var(--muted);margin-left:3px}
