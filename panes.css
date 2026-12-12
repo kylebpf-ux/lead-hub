@@ -1,0 +1,41 @@
+/* BPF Hub three-pane work screens (v7.96, Sat 12 Dec 2026; docs/pro-crm-study.html item 8): a list or queue on the left, the
+   item in the middle, its facts or evidence on the right. Used by Outreach › Conversations and Prospecting › Qualify. */
+.wp3{display:grid;grid-template-columns:minmax(230px,290px) minmax(0,1fr) minmax(260px,330px);gap:12px;align-items:start}
+.wpl,.wpm,.wpr{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-width:0}
+.wpl{position:sticky;top:calc(var(--barh,56px) + 10px);max-height:calc(100vh - var(--barh,56px) - 24px);overflow:auto}
+.wpm{padding:16px;display:flex;flex-direction:column;gap:10px}
+.wpr{padding:14px;display:flex;flex-direction:column;gap:8px;position:sticky;top:calc(var(--barh,56px) + 10px);max-height:calc(100vh - var(--barh,56px) - 24px);overflow:auto;font-size:13.5px}
+.wpm h3{margin:0;font-size:20px;flex:1;min-width:0;overflow-wrap:anywhere}
+.wpm textarea{width:100%;box-sizing:border-box;min-height:200px;line-height:1.5}
+.wplh{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font:600 11.5px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);position:sticky;top:0;background:var(--panel);z-index:1}
+.wpi{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 12px;font:inherit;font-size:13.5px;color:inherit;cursor:pointer}
+.wpi:hover{background:var(--zebra)}.wpi[aria-current]{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.wpi:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.wpi .t1{display:flex;gap:6px;align-items:baseline}.wpi .t1 b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wpi .t1 .muted{font-size:12px;white-space:nowrap}
+.wpi .t2{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.wpi .t3{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:12px}
+.wpi.dim{opacity:.6}
+.wpempty{padding:16px;color:var(--muted)}
+.wpkeys{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted)}
+.wpkeys kbd,.wpm kbd{font:600 11px/1 var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:2px 5px;background:var(--panel);color:var(--ink)}
+.wpfh{display:flex;gap:8px;align-items:baseline}.wpname{font-size:17px;font-weight:700;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}.wpname:hover{text-decoration:underline}
+.wppills{display:flex;gap:6px;flex-wrap:wrap}
+.wph{font:600 11px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.wpgate{border-radius:8px;padding:7px 9px;font-size:12.5px;line-height:1.45}
+.wpnext{border:1px solid var(--line);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.wpnext.none{border-color:var(--warn);background:var(--warn-soft)}
+.wpkv{grid-template-columns:92px 1fr}.wpkv>span{overflow-wrap:anywhere;min-width:0}
+.wpord{padding:4px 0;border-bottom:1px solid var(--line)}.wpord:last-child{border-bottom:0}
+.wpmsg{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-right:28px}.wpmsg.out{background:var(--accent-soft);margin:0 0 0 28px}
+.wpmsg .mh{font-size:12.5px;color:var(--muted)}.wpmsg .mb{white-space:pre-wrap;line-height:1.45;max-height:260px;overflow:auto}
+.wpflag{border-radius:8px;padding:7px 10px;font-size:13.5px;background:var(--warn-soft);color:var(--ink);border-left:3px solid var(--warn)}
+.wpflag.bad{background:var(--bad-soft);border-left-color:var(--bad)}
+.wpdecide{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--zebra)}
+.wpdecide .btn kbd{margin-left:6px}
+.wpprog{display:flex;gap:6px;flex-wrap:wrap}
+.wpfacts{width:100%;font-size:14px;border-collapse:collapse}.wpfacts td{padding:5px 10px 5px 0;vertical-align:top;word-break:break-word}.wpfacts td:first-child{color:var(--muted);white-space:nowrap;width:1%}
+.wpseg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.wpseg a{padding:4px 11px;font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;background:var(--panel)}
+.wpseg a+a{border-left:1px solid var(--line)}.wpseg a[aria-current]{background:var(--accent-soft);color:var(--accent)}
+@media (max-width:1250px){.wp3{grid-template-columns:minmax(210px,250px) minmax(0,1fr)}.wpr{grid-column:2;position:static;max-height:none}}
+@media (max-width:860px){.wp3{grid-template-columns:minmax(0,1fr)}.wpr{grid-column:auto}.wpl{position:static;max-height:38vh}}
